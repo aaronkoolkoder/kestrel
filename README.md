@@ -32,6 +32,11 @@ The kestrel is the bird that can hang still in the wind, lock onto one target, a
 | `live_faces.py` | Live camera + face boxes and names in the browser → `http://raspberrypi.local:8000` |
 | `faces.py` | `enroll NAME` / `recognize` / `list` / `forget`: teach it who is who |
 | `face_follow.py` | The follow controller. Sends PX4 velocity setpoints; `--dry-run` to test without a drone |
+| `turret.py` | **Turret mode** (water gun): hover in place, turn to face a person, squirt when centred. `--dry-run`, `--fire`, `--fake-pump` |
+| `aim.py`, `test_aim.py` | Turret aiming math + fire rule, and their tests (`python3 -m unittest test_aim.py`) |
+| `pump.py` | Water pump on GPIO18 through a MOSFET. Run it alone for a bench/LED test |
+| `detectors.py` | Person (YOLO11n) and face (YuNet) detectors for `turret.py` |
+| `vehicle.py` | Pixhawk MAVLink link shared by `face_follow.py` and `turret.py` |
 | `stream.py` | Plain live video in the browser (no OpenCV) |
 | `test_opencv.py`, `test_camera.py`, `test_arduino.py` | Hardware checks |
 | `camera.py`, `mjpeg.py` | Shared helpers (camera capture, browser video) |
@@ -48,6 +53,40 @@ python3 faces.py enroll Aaron          # look at the camera ~15 s
 python3 face_follow.py --dry-run --flip --target Aaron
 ```
 
+## Turret mode (water gun)
+The drone holds its spot (Position hold from GPS, so **outdoors only**) and only turns (yaw) to keep the biggest person on the crosshair. When the person stays within ±5% of the crosshair for 5 frames in a row, it fires a 0.3 s burst. After that it waits 1.5 s and stops after 20 bursts.
+
+Person detection needs **64-bit Pi OS** (Ultralytics/PyTorch don't run on 32-bit). On 32-bit, use `--detect face`.
+```bash
+pip install ultralytics "numpy<2" pymavlink gpiozero --break-system-packages
+yolo export model=yolo11n.pt format=ncnn imgsz=320     # ~15 fps on a Pi 4 at 320 px
+
+python3 turret.py --dry-run --flip                     # 1. no drone, no pump: watch :8000
+python3 pump.py                                        # 2. pump/LED alone: 3 short bursts
+python3 turret.py --dry-run --flip --fire              # 3. bench: real pump fires at you, no drone
+python3 turret.py --device /dev/serial0 --flip         # 4. TELEM2, PROPS OFF: check status + yaw sign
+python3 turret.py --device /dev/serial0 --flip --fire  # 5. flight, after 1-4 work
+```
+- With a Pixhawk connected, the pump fires only when the drone is **armed and in Offboard**. Without `--fire` it never fires.
+- In Offboard it holds the position it had when you flipped the switch. Flip back to Position to take over.
+- Spray hits off to one side? Shift the crosshair with `--aim-x 0.03` (positive = right).
+- Firing at people too far away to reach? Use `--min-height 0.3`: it then fires only when the person's box fills at least 30% of the image height.
+- Camera Module 3 Wide: add `--height 360` to keep the full 120° view.
+- Laptop/simulator test: `--source video.mp4` instead of the camera, and `--device udpin:0.0.0.0:14540` for PX4 SITL.
+
+**Pump wiring** (logic-level MOSFET such as IRLB8721; legs Gate, Drain, Source with the text facing you):
+
+| From | To |
+|---|---|
+| Pi pin 12 (GPIO18) | 180 Ω → Gate |
+| Gate | 15 kΩ → GND |
+| Source | pump battery − **and** Pi GND (pin 20) |
+| Drain | pump − |
+| pump battery + | pump + (never to the Pi) |
+| Schottky diode | across the pump, stripe toward + |
+
+IRF520 parts and modules won't switch from 3.3 V. Don't use them.
+
 ## Wiring: Pixhawk TELEM2 → Pi
 | TELEM2 | Pi 4 |
 |---|---|
@@ -61,6 +100,7 @@ PX4 parameters: see [`pixhawk/INSTRUCTIONS.txt`](pixhawk/INSTRUCTIONS.txt).
 ## Safety
 - `face_follow.py` **never arms, takes off or switches modes.** The pilot takes off, then flips the RC switch to **Offboard** to hand over control, and flips back to **Position** to take it back.
 - No face in view → hover. Pi stops talking for 1 s → PX4 drops to Position mode. Moving the sticks → the pilot takes over instantly.
+- Turret mode: only spray people who agreed to it. Under Transport Canada basic rules, anyone within 30 m who isn't part of your crew counts as a bystander, so check how that applies before flying near the people you're targeting.
 - Test in this order: dry run → bench with **props off** → open field, low speed.
 - In Canada, follow Transport Canada drone rules (registration and pilot certificate over 250 g; keep 30 m from bystanders under basic operations).
 

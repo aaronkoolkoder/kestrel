@@ -19,7 +19,6 @@ USAGE (on the Pi)
 """
 import argparse
 import math
-import threading
 import time
 
 import cv2
@@ -28,6 +27,7 @@ from picamera2 import Picamera2
 
 import faces
 import mjpeg
+from vehicle import Vehicle
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--device", default="/dev/ttyACM0")
@@ -59,46 +59,6 @@ DEADBAND_X, DEADBAND_SIZE, DEADBAND_Y = 0.08, 0.015, 0.15
 
 def clamp(v, lo, hi):
     return max(lo, min(hi, v))
-
-
-# ---------------- MAVLink ----------------
-class Vehicle:
-    def __init__(self, device, baud):
-        from pymavlink import mavutil
-        self.mavutil = mavutil
-        print(f"Connecting to Pixhawk on {device} @ {baud} ...", flush=True)
-        self.m = mavutil.mavlink_connection(device, baud=baud, source_system=1, source_component=191)
-        hb = self.m.wait_heartbeat(timeout=10)
-        if hb is None:
-            raise SystemExit("No heartbeat from Pixhawk - check wiring/baud/params.")
-        self.px4 = hb.autopilot == mavutil.mavlink.MAV_AUTOPILOT_PX4
-        print(f"Connected: {'PX4' if self.px4 else 'ArduPilot'} (system {self.m.target_system})", flush=True)
-        self.mode, self.armed = "?", False
-        self.follow_mode = "OFFBOARD" if self.px4 else "GUIDED"
-        threading.Thread(target=self._rx, daemon=True).start()
-
-    def _rx(self):
-        last_hb = 0
-        while True:
-            if time.time() - last_hb > 1:  # companion heartbeat
-                self.m.mav.heartbeat_send(self.mavutil.mavlink.MAV_TYPE_ONBOARD_CONTROLLER,
-                                          self.mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
-                last_hb = time.time()
-            msg = self.m.recv_match(type="HEARTBEAT", blocking=True, timeout=0.5)
-            if msg and msg.get_srcSystem() == self.m.target_system and msg.type != 6:
-                self.mode = self.m.flightmode
-                self.armed = bool(msg.base_mode & self.mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
-
-    def in_control(self):
-        return self.follow_mode in str(self.mode).upper()
-
-    def send_velocity(self, vx, vy, vz, yaw_rate):
-        # body frame: x forward, y right, z down; ignore position/accel/yaw, use velocity + yaw_rate
-        mask = 0b0000_0101_1100_0111
-        self.m.mav.set_position_target_local_ned_send(
-            0, self.m.target_system, self.m.target_component,
-            self.mavutil.mavlink.MAV_FRAME_BODY_NED, mask,
-            0, 0, 0, vx, vy, vz, 0, 0, 0, 0, yaw_rate)
 
 
 vehicle = None if a.dry_run else Vehicle(a.device, a.baud)

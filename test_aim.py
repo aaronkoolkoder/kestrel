@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Tests for the turret aiming math and fire rule. Runs anywhere (no Pi needed):
+    python3 -m unittest test_aim.py -v
+"""
+import unittest
+
+import aim
+
+
+class FakeClock:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+
+class TestAim(unittest.TestCase):
+    def test_offset(self):
+        self.assertAlmostEqual(aim.offset(320, 640), 0.0)
+        self.assertAlmostEqual(aim.offset(0, 640), -1.0)
+        self.assertAlmostEqual(aim.offset(640, 640), 1.0)
+        self.assertAlmostEqual(aim.offset(336, 640, aim_x=0.05), 0.0)
+
+    def test_yaw(self):
+        self.assertEqual(aim.yaw_rate_deg(0.04), 0.0)            # inside deadband
+        self.assertAlmostEqual(aim.yaw_rate_deg(0.5), 20.0)       # 40 * 0.5
+        self.assertEqual(aim.yaw_rate_deg(1.0), 30.0)             # capped
+        self.assertEqual(aim.yaw_rate_deg(-1.0), -30.0)           # turns left
+
+
+class TestFireRule(unittest.TestCase):
+    def setUp(self):
+        self.clock = FakeClock()
+        self.rule = aim.FireRule(tolerance=0.05, frames=3, cooldown=1.5, max_bursts=2, clock=self.clock)
+
+    def feed(self, n, err=0.0, h=0.5, allowed=True):
+        return [self.rule.update(err, h, allowed) for _ in range(n)]
+
+    def test_needs_frames_in_a_row(self):
+        self.assertEqual(self.feed(3), [False, False, True])
+
+    def test_streak_resets_when_lost(self):
+        self.feed(2)
+        self.rule.update(None, 0, True)          # target lost
+        self.assertEqual(self.feed(3), [False, False, True])
+
+    def test_off_centre_never_fires(self):
+        self.assertFalse(any(self.feed(10, err=0.2)))
+
+    def test_not_allowed_never_fires(self):
+        self.assertFalse(any(self.feed(10, allowed=False)))
+
+    def test_cooldown_and_limit(self):
+        self.assertTrue(self.feed(3)[-1])
+        self.assertFalse(any(self.feed(5)))      # still in cooldown
+        self.clock.t += 2
+        self.assertTrue(any(self.feed(3)))       # second burst
+        self.clock.t += 10
+        self.assertFalse(any(self.feed(10)))     # limit of 2 reached
+        self.assertIn("EMPTY", self.rule.status())
+
+    def test_min_height(self):
+        rule = aim.FireRule(frames=1, min_height=0.3, clock=self.clock)
+        self.assertFalse(rule.update(0.0, 0.2, True))   # too far away
+        self.assertTrue(rule.update(0.0, 0.4, True))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Turret mode: hover in place, turn to face a person, squirt water when they're centred.
+
+SAFETY DESIGN
+  * This script NEVER arms, takes off, or changes flight mode.
+  * The pilot takes off in Position mode, then flips the RC mode switch to OFFBOARD.
+    Only then does PX4 obey: it holds the spot where Offboard started and only turns (yaw).
+    Flip back to Position (or move the sticks) to take control back instantly.
+  * No person in view -> hold still, no turning.
+  * The pump NEVER fires unless --fire is given. With a Pixhawk connected it also needs
+    the drone ARMED and in OFFBOARD. Bursts are short (0.3 s), with a cooldown and a
+    per-run limit. The pump is switched off on exit, Ctrl+C or crash.
+  * Only aim at people who agreed to be sprayed.
+
+USAGE (on the Pi)
+  python3 turret.py --dry-run --flip                      # no Pixhawk, no pump: watch :8000
+  python3 turret.py --dry-run --flip --fire --fake-pump   # see when it WOULD fire
+  python3 turret.py --dry-run --flip --fire               # bench: real pump/LED on GPIO18, no drone
+  python3 turret.py --device /dev/serial0 --flip          # TELEM2, props OFF: check yaw commands
+  python3 turret.py --device /dev/serial0 --flip --fire   # flight (after the tests above)
+Simulator (PX4 SITL on the same computer, video file instead of the camera):
+  python3 turret.py --device udpin:0.0.0.0:14540 --source clip.mp4 --fire --fake-pump
+"""
+import argparse
+import math
+import signal
+import time
+
+import cv2
+
+import aim
+import mjpeg
+from camera import Camera
+from detectors import FaceDetector, PersonDetector, biggest
+
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+g = ap.add_argument_group("connection")
+g.add_argument("--device", default="/dev/serial0", help="/dev/serial0 (TELEM2), /dev/ttyACM0 (USB), udpin:... (SITL)")
+g.add_argument("--baud", type=int, default=921600, help="must match SER_TEL2_BAUD")
+g.add_argument("--dry-run", action="store_true", help="no Pixhawk; just print commands")
+g = ap.add_argument_group("camera / detection")
+g.add_argument("--detect", choices=["person", "face"], default="person")
+g.add_argument("--model", help="YOLO model (default: yolo11n_ncnn_model/ if present, else yolo11n.pt)")
+g.add_argument("--target", help="face mode only: aim only at this enrolled person")
+g.add_argument("--source", help="video file or USB camera index instead of the Pi camera")
+g.add_argument("--flip", action="store_true", help="camera mounted upside down")
+g.add_argument("--width", type=int, default=640)
+g.add_argument("--height", type=int, default=480, help="use 360 with Camera Module 3 Wide to keep the full 120 deg")
+g.add_argument("--port", type=int, default=8000, help="video page port (0 = off)")
+g = ap.add_argument_group("aiming")
+g.add_argument("--yaw-gain", type=float, default=40.0, help="deg/s of turn per unit of offset")
+g.add_argument("--max-yaw", type=float, default=30.0, help="max yaw rate deg/s")
+g.add_argument("--deadband", type=float, default=0.05, help="no turning inside +-this offset")
+g.add_argument("--aim-x", type=float, default=0.0, help="crosshair shift left/right (-1..1), from spray tests")
+g.add_argument("--aim-y", type=float, default=0.0, help="crosshair shift up/down (-1..1), drawn only")
+g = ap.add_argument_group("water")
+g.add_argument("--fire", action="store_true", help="allow the pump to fire at all")
+g.add_argument("--fake-pump", action="store_true", help="print instead of switching GPIO")
+g.add_argument("--pin", type=int, default=18, help="pump MOSFET gate, BCM numbering (18 = pin 12)")
+g.add_argument("--burst", type=float, default=0.3, help="seconds per burst")
+g.add_argument("--lock-frames", type=int, default=5, help="frames in a row on target before firing")
+g.add_argument("--tolerance", type=float, default=0.05, help="'centred' = within +-this offset")
+g.add_argument("--min-height", type=float, default=0.0,
+               help="fire only if the person's box is at least this fraction of image height (range limit)")
+g.add_argument("--cooldown", type=float, default=1.5, help="seconds between bursts")
+g.add_argument("--max-bursts", type=int, default=20, help="bursts per run (tank size)")
+g = ap.add_argument_group("testing")
+g.add_argument("--max-frames", type=int, default=0, help="stop after N frames (0 = run forever)")
+g.add_argument("--save", help="also write the annotated video to this .mp4 file")
+a = ap.parse_args()
+if a.burst > 1.0:
+    raise SystemExit("--burst over 1 s is not allowed.")
+
+RATE_HZ = 10
+signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
+
+# ---------------- Set up ----------------
+vehicle = None
+if not a.dry_run:
+    from vehicle import Vehicle
+    vehicle = Vehicle(a.device, a.baud)
+
+pump = None
+if a.fire:
+    from pump import Pump
+    pump = Pump(a.pin, fake=a.fake_pump, log=lambda s: print(time.strftime("%H:%M:%S"), s, flush=True))
+
+detector = PersonDetector(a.model) if a.detect == "person" else FaceDetector(target=a.target)
+cam = Camera(a.width, a.height, flip=a.flip, source=a.source)
+print(f"Camera: {cam.kind}", flush=True)
+rule = aim.FireRule(a.tolerance, a.lock_frames, a.min_height, a.cooldown, a.max_bursts)
+writer = None
+if a.port:
+    mjpeg.start(a.port)
+    print(f"Video: http://raspberrypi.local:{a.port}", flush=True)
+
+
+def draw(frame, tgt, err, yaw_deg, status, firing):
+    H, W = frame.shape[:2]
+    ax, ay = int(W / 2 * (1 + a.aim_x)), int(H / 2 * (1 + a.aim_y))
+    tol = int(a.tolerance * W / 2)
+    cv2.line(frame, (ax - tol, 0), (ax - tol, H), (80, 80, 80), 1)
+    cv2.line(frame, (ax + tol, 0), (ax + tol, H), (80, 80, 80), 1)
+    cv2.drawMarker(frame, (ax, ay), (0, 0, 255) if firing else (255, 255, 255), cv2.MARKER_CROSS, 30, 2)
+    if tgt is not None:
+        x, y, w, h, _, label = tgt
+        color = (0, 255, 0) if abs(err) <= a.tolerance else (0, 200, 255)
+        cv2.rectangle(frame, (int(x), int(y)), (int(x + w), int(y + h)), color, 2)
+        cv2.putText(frame, label, (int(x), max(15, int(y) - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
+        cv2.line(frame, (ax, ay), (int(x + w / 2), ay), (0, 255, 255), 2)
+    cv2.putText(frame, status, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
+    bottom = f"yaw {yaw_deg:+.0f} deg/s  offset {err:+.2f}" if tgt is not None else "no target -> hold"
+    cv2.putText(frame, bottom, (8, H - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
+    if firing:
+        cv2.putText(frame, "FIRE", (W - 90, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 3)
+
+
+# ---------------- Main loop ----------------
+print("Running. Ctrl+C to stop.", flush=True)
+hold = None            # (north, east, down) latched when Offboard starts
+frames, last_print, fps, t_prev = 0, 0.0, 0.0, time.time()
+try:
+    while True:
+        t0 = time.time()
+        frame = cam.read()
+        if frame is None:
+            print("End of video.", flush=True)
+            break
+        H, W = frame.shape[:2]
+        tgt = biggest(detector.detect(frame))
+
+        err, yaw_deg = None, 0.0
+        if tgt is not None:
+            x, y, w, h = tgt[:4]
+            err = aim.offset(x + w / 2, W, a.aim_x)
+            yaw_deg = aim.yaw_rate_deg(err, a.yaw_gain, a.max_yaw, a.deadband)
+
+        # --- supervisor: may the pump fire? ---
+        if vehicle:
+            in_ctrl = vehicle.in_control()
+            allowed = a.fire and in_ctrl and vehicle.armed
+        else:
+            in_ctrl = False
+            allowed = a.fire
+        h_frac = tgt[3] / H if tgt is not None else 0.0
+        if rule.update(err, h_frac, allowed):
+            pump.burst(a.burst)
+        firing = bool(pump and pump.busy())
+
+        # --- send to PX4 (always streaming, so Offboard can be switched on) ---
+        if vehicle:
+            yaw_rad = math.radians(yaw_deg)
+            if in_ctrl:
+                if hold is None and vehicle.has_position():
+                    hold = vehicle.position
+                    print(f"OFFBOARD: holding N {hold[0]:.1f} E {hold[1]:.1f} D {hold[2]:.1f}", flush=True)
+            else:
+                hold = None
+            if hold is not None:
+                vehicle.send_hold_and_yaw(*hold, yaw_rad)
+            elif vehicle.has_position():
+                vehicle.send_hold_and_yaw(*vehicle.position, 0.0)   # ready: hold here when switched
+            else:
+                vehicle.send_velocity(0.0, 0.0, 0.0, yaw_rad if in_ctrl else 0.0)
+            status = f"{vehicle.mode}{' ARMED' if vehicle.armed else ''}" + \
+                     (" [TURRET]" if in_ctrl else f" (switch to {vehicle.follow_mode})")
+        else:
+            status = "DRY RUN"
+        status += f"  {rule.status()}" + ("" if a.fire else "  (pump off: no --fire)")
+
+        now = time.time()
+        fps = 0.9 * fps + 0.1 / max(now - t_prev, 1e-3)
+        t_prev = now
+        draw(frame, tgt, err or 0.0, yaw_deg, status, firing)
+        if a.port:
+            mjpeg.publish(frame)
+        if a.save:
+            if writer is None:
+                writer = cv2.VideoWriter(a.save, cv2.VideoWriter_fourcc(*"mp4v"), RATE_HZ, (W, H))
+            writer.write(frame)
+        if now - last_print > 0.5:
+            who = tgt[5] if tgt is not None else "no target"
+            print(f"{fps:4.1f} fps  {status:<58} {who:<14} yaw {yaw_deg:+5.1f} deg/s", flush=True)
+            last_print = now
+
+        frames += 1
+        if a.max_frames and frames >= a.max_frames:
+            break
+        time.sleep(max(0.0, 1 / RATE_HZ - (time.time() - t0)))
+except KeyboardInterrupt:
+    pass
+finally:
+    if pump:
+        pump.close()
+    if vehicle:
+        for _ in range(5):
+            if hold is not None:
+                vehicle.send_hold_and_yaw(*hold, 0.0)
+            else:
+                vehicle.send_velocity(0, 0, 0, 0)
+            time.sleep(0.05)
+    cam.close()
+    if writer:
+        writer.release()
+    print(f"Stopped: pump off, sent hold. Bursts fired: {rule.bursts}")

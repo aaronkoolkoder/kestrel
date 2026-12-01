@@ -16,3 +16,8 @@ faces_db.npz
 *.log
 
 .DS_Store
+
+# YOLO weights (download or export on the Pi: yolo export model=yolo11n.pt format=ncnn imgsz=320)
+*.pt
+yolo11n_ncnn_model/
+*.mp4
