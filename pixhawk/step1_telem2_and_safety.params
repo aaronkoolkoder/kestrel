@@ -1,0 +1,11 @@
+# Onboard parameters for Vehicle 1
+#
+# Stack: PX4 Pro
+# Vehicle: Multi-Rotor
+#
+# Vehicle-Id Component-Id Name Value Type
+1	1	MAV_1_CONFIG	102	6
+1	1	MAV_1_MODE	2	6
+1	1	COM_OF_LOSS_T	1.000000000000000000	9
+1	1	COM_OBL_RC_ACT	0	6
+1	1	COM_RC_OVERRIDE	3	6

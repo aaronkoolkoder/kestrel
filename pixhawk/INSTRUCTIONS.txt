@@ -1,0 +1,52 @@
+PIXHAWK 6C MINI (PX4) SETUP FOR THE FACE-FOLLOW DRONE
+=====================================================
+Do this in QGroundControl on Windows, with the Pixhawk plugged in by USB.
+Props OFF the whole time.
+
+STEP 1 - load the first file
+  1. Open QGroundControl and connect the Pixhawk by USB.
+  2. Click the Q icon (top left) > Vehicle Setup > Parameters.
+  3. Click "Tools" (top right) > "Load from file..."
+  4. Pick: step1_telem2_and_safety.params
+  5. Click OK / Write if it asks to confirm.
+  6. Tools > "Reboot Vehicle". Wait for it to reconnect.
+
+STEP 2 - load the second file (only works AFTER the reboot in step 1)
+  1. Parameters > Tools > Load from file...
+  2. Pick: step2_telem2_baud.params
+  3. Tools > "Reboot Vehicle" again.
+
+STEP 3 - check it worked (search box at the top of the Parameters page)
+  MAV_1_CONFIG     = TELEM 2
+  MAV_1_MODE       = Onboard
+  SER_TEL2_BAUD    = 921600 8N1
+  COM_OF_LOSS_T    = 1.0 s
+  COM_OBL_RC_ACT   = Position mode
+  COM_RC_OVERRIDE  = 3  (both boxes ticked: Auto modes + Offboard mode)
+
+STEP 4 - flight mode switch (has to be done by hand)
+  1. Vehicle Setup > Flight Modes.
+  2. Pick a switch on the RC transmitter for "Mode channel".
+  3. Set one switch position to  Position  and another to  Offboard.
+     (Keep Position as the "safe" position you flip back to.)
+  4. Flip the switch and check the mode name changes at the top of QGC.
+
+WHAT THESE SETTINGS DO
+  MAV_1_CONFIG / MAV_1_MODE / SER_TEL2_BAUD
+      Turn on the TELEM2 port so the Raspberry Pi can send commands at 921600 baud.
+  COM_OF_LOSS_T = 1 s, COM_OBL_RC_ACT = Position
+      If the Pi stops sending commands for 1 second, the drone switches to
+      Position mode and holds still.
+  COM_RC_OVERRIDE = 3
+      Moving the RC sticks instantly takes control back from the Pi.
+
+WIRING (Pixhawk TELEM2 -> Raspberry Pi 4)
+  TELEM2 pin 2 (TX)  -> Pi pin 10 (RX)
+  TELEM2 pin 3 (RX)  -> Pi pin 8  (TX)
+  TELEM2 pin 6 (GND) -> Pi pin 6  (GND)
+  TELEM2 pin 1 (5V)  -> NOT connected (power the Pi from its own 5V 3A BEC)
+
+If "Load from file" says a parameter was not found:
+  - SER_TEL2_BAUD not found  -> you skipped the reboot after step 1.
+  - Anything else not found  -> send a screenshot + the PX4 version
+    (Vehicle Setup > Summary > Firmware).

@@ -1,0 +1,18 @@
+# local Python env / caches
+.venv/
+__pycache__/
+*.pyc
+
+# offline install bundles (large; re-download for the Pi as needed)
+debs/
+wheels/
+pixhawk_setup.zip
+
+# per-device data: enrolled faces are biometric data - keep them off GitHub
+faces_db.npz
+*.jpg
+*.png
+*.mjpg
+*.log
+
+.DS_Store
