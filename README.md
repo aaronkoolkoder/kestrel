@@ -64,8 +64,8 @@ yolo export model=yolo11n.pt format=ncnn imgsz=320     # ~15 fps on a Pi 4 at 32
 python3 turret.py --dry-run --flip                     # 1. no drone, no pump: watch :8000
 python3 pump.py                                        # 2. pump/LED alone: 3 short bursts
 python3 turret.py --dry-run --flip --fire              # 3. bench: real pump fires at you, no drone
-python3 turret.py --device /dev/serial0 --flip         # 4. TELEM2, PROPS OFF: check status + yaw sign
-python3 turret.py --device /dev/serial0 --flip --fire  # 5. flight, after 1-4 work
+python3 turret.py --device /dev/ttyAMA0 --flip         # 4. TELEM2, PROPS OFF: check status + yaw sign
+python3 turret.py --device /dev/ttyAMA0 --flip --fire  # 5. flight, after 1-4 work
 ```
 - With a Pixhawk connected, the pump fires only when the drone is **armed and in Offboard**. Without `--fire` it never fires.
 - In Offboard it holds the position it had when you flipped the switch. Flip back to Position to take over.

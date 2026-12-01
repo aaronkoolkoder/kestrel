@@ -6,7 +6,7 @@ PX4 obeys them only after the pilot flips the RC mode switch to OFFBOARD
 
 device examples:
   /dev/ttyACM0        Pixhawk on USB (bench test, props off)
-  /dev/serial0        TELEM2 wired to Pi pins 8/10
+  /dev/ttyAMA0        TELEM2 wired to Pi pins 8/10 (needs dtoverlay=disable-bt)
   udpin:0.0.0.0:14540 PX4 SITL on the same computer (simulator testing)
 """
 import threading

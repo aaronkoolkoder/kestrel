@@ -16,8 +16,8 @@ USAGE (on the Pi)
   python3 turret.py --dry-run --flip                      # no Pixhawk, no pump: watch :8000
   python3 turret.py --dry-run --flip --fire --fake-pump   # see when it WOULD fire
   python3 turret.py --dry-run --flip --fire               # bench: real pump/LED on GPIO18, no drone
-  python3 turret.py --device /dev/serial0 --flip          # TELEM2, props OFF: check yaw commands
-  python3 turret.py --device /dev/serial0 --flip --fire   # flight (after the tests above)
+  python3 turret.py --device /dev/ttyAMA0 --flip          # TELEM2, props OFF: check yaw commands
+  python3 turret.py --device /dev/ttyAMA0 --flip --fire   # flight (after the tests above)
 Simulator (PX4 SITL on the same computer, video file instead of the camera):
   python3 turret.py --device udpin:0.0.0.0:14540 --source clip.mp4 --fire --fake-pump
 """
@@ -35,7 +35,7 @@ from detectors import FaceDetector, PersonDetector, biggest
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 g = ap.add_argument_group("connection")
-g.add_argument("--device", default="/dev/serial0", help="/dev/serial0 (TELEM2), /dev/ttyACM0 (USB), udpin:... (SITL)")
+g.add_argument("--device", default="/dev/ttyAMA0", help="/dev/ttyAMA0 (TELEM2 on pins 8/10), /dev/ttyACM0 (USB), udpin:... (SITL)")
 g.add_argument("--baud", type=int, default=921600, help="must match SER_TEL2_BAUD")
 g.add_argument("--dry-run", action="store_true", help="no Pixhawk; just print commands")
 g = ap.add_argument_group("camera / detection")
