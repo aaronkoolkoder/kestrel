@@ -67,6 +67,13 @@ python3 turret.py --dry-run --flip --fire              # 3. bench: real pump fir
 python3 turret.py --device /dev/ttyAMA0 --flip         # 4. TELEM2, PROPS OFF: check status + yaw sign
 python3 turret.py --device /dev/ttyAMA0 --flip --fire  # 5. flight, after 1-4 work
 ```
+**Start automatically at boot** (no laptop at the field): `turret.service` runs `turret.py` (no `--fire`) whenever the Pi powers on, and retries every 5 s until the Pixhawk answers.
+```bash
+sudo cp ~/kestrel/turret.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now turret
+journalctl -u turret -f          # watch it
+sudo systemctl stop turret       # stop it before running camera/Pixhawk scripts by hand
+```
+
 - With a Pixhawk connected, the pump fires only when the drone is **armed and in Offboard**. Without `--fire` it never fires.
 - In Offboard it holds the position it had when you flipped the switch. Flip back to Position to take over.
 - Spray hits off to one side? Shift the crosshair with `--aim-x 0.03` (positive = right).

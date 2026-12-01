@@ -1,0 +1,33 @@
+# Starts turret.py automatically when the Pi boots (no laptop needed at the field).
+#
+# Install once on the Pi:
+#   sudo cp ~/kestrel/turret.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now turret
+#
+# Everyday commands:
+#   systemctl status turret          is it running?
+#   journalctl -u turret -f          watch its output live (Ctrl+C to stop watching)
+#   sudo systemctl stop turret       stop it (do this before running turret.py or other
+#                                    camera/Pixhawk scripts by hand: they share the port)
+#   sudo systemctl disable turret    stop it starting at boot
+#
+# Safety: this runs WITHOUT --fire, so the pump never fires. The drone only follows it
+# after the pilot flips SwC to the middle (Offboard). To allow water, add --fire below,
+# then: sudo cp ... again, sudo systemctl daemon-reload, sudo systemctl restart turret.
+
+[Unit]
+Description=Kestrel turret mode (turret.py)
+After=network.target
+
+[Service]
+User=drone
+WorkingDirectory=/home/drone/kestrel
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /home/drone/kestrel/turret.py --device /dev/ttyAMA0 --flip --detect face --port 8000
+# If the Pixhawk isn't powered yet (no heartbeat) or anything crashes, try again in 5 s.
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
