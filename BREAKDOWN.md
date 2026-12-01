@@ -1,0 +1,146 @@
+# Kestrel: Project Breakdown
+
+A quick guide to what we're building, how it works, and what your part is.
+
+---
+
+## 1. The idea in one sentence
+The drone carries a Raspberry Pi with a camera. The Pi **recognizes a specific person's face** and tells the Pixhawk how to fly so it **follows that person**.
+
+---
+
+## 2. The pieces
+
+| Part | Job |
+|---|---|
+| **Raspberry Pi 4** | The brain for vision. Runs the camera and face recognition, and decides how to move. |
+| **Pi camera (OV5647)** | Looks forward from the drone. |
+| **Pixhawk 6C Mini (PX4)** | The flight controller. Keeps the drone stable and does the actual flying. |
+| **RC transmitter** | The pilot. Always in charge and can take control back at any moment. |
+| **5 V 3 A BEC** | Powers the Pi from the drone battery. |
+
+---
+
+## 3. How it works
+
+```
+ camera ──► Pi: find faces ──► Pi: "is this Aaron?" ──► Pi: work out the move ──► Pixhawk flies it
+   │            (YuNet)             (SFace)                 (10 times a second)        (Offboard mode)
+   └──────────────────────────── repeat about 10–15 times per second ─────────────────────────────┘
+```
+
+1. **Detect.** It finds every face in the camera frame.
+2. **Recognize.** It compares each face to the people we've "enrolled" and picks the target person. Everyone else is ignored.
+3. **Decide the move**, based on where the face is in the picture:
+
+| What the camera sees | What the drone does |
+|---|---|
+| Face is **left or right** of center | **Turns** (yaws) toward it, up to 30°/s |
+| Face looks **small** (person far away) | Flies **forward**, up to 1 m/s |
+| Face looks **big** (person too close) | **Backs off**, up to 0.5 m/s |
+| Face is centered and the right size | Holds position |
+| **No face** in view | **Hovers** in place |
+| Height | Stays fixed (we don't climb or descend for now) |
+
+4. **Send it.** The Pi sends the Pixhawk a MAVLink speed command ("go forward 0.4 m/s, turn right 10°/s"). PX4 handles the actual flying.
+
+---
+
+## 4. Who's in control (important)
+
+The Pi **never** arms the drone, takes off or changes flight mode. The pilot does all of that.
+
+```
+ Take off in POSITION mode ──► flip switch to OFFBOARD ──► drone follows the face
+                                     │
+                                     └── flip back to POSITION (or move the sticks) ──► pilot has control again
+```
+
+Safety nets already planned in PX4:
+- **Pi crashes or the cable comes loose:** after 1 second PX4 switches to **Position mode** and holds still.
+- **Pilot moves the sticks:** PX4 drops out of Offboard **immediately**.
+- **No face found:** the Pi tells the drone to hover.
+- **No GPS lock:** PX4 won't accept Offboard at all.
+
+---
+
+## 5. Your part: PX4 setup in QGroundControl
+
+Everything is in the [`pixhawk/`](pixhawk/) folder. Full click-by-click steps are in [`pixhawk/INSTRUCTIONS.txt`](pixhawk/INSTRUCTIONS.txt).
+
+**Short version (propellers OFF):**
+1. Plug the Pixhawk into the Windows PC by USB and open QGroundControl.
+2. **Vehicle Setup → Parameters → Tools → Load from file** → `step1_telem2_and_safety.params`
+3. **Tools → Reboot Vehicle**
+4. **Load from file** → `step2_telem2_baud.params` (this only works after the reboot)
+5. **Reboot Vehicle** again
+6. **Vehicle Setup → Flight Modes:** put **Position** and **Offboard** on positions of one RC switch.
+
+**What those files set:**
+
+| Parameter | Value | Meaning |
+|---|---|---|
+| `MAV_1_CONFIG` | TELEM 2 | Turn on the TELEM2 port for the Pi |
+| `MAV_1_MODE` | Onboard | It's a companion computer, not a ground station |
+| `SER_TEL2_BAUD` | 921600 | Link speed |
+| `COM_OF_LOSS_T` | 1.0 s | How long without Pi commands before the failsafe kicks in |
+| `COM_OBL_RC_ACT` | Position mode | What the failsafe switches to |
+| `COM_RC_OVERRIDE` | 3 | Moving the sticks overrides Offboard (and Auto modes) |
+
+**Please also check:**
+- The Pixhawk gets a **GPS lock** and **Position mode holds steady** in a test hover. Offboard needs a good position estimate.
+- Note the **PX4 version** (Vehicle Setup → Summary) and send it to me.
+
+---
+
+## 6. Wiring: Pixhawk TELEM2 → Raspberry Pi
+
+```
+ Pixhawk TELEM2 (JST-GH 6-pin)          Raspberry Pi 4 GPIO header
+ ─────────────────────────────          ──────────────────────────
+ pin 1  5V   ── ✗ DO NOT CONNECT
+ pin 2  TX   ───────────────────────►  pin 10  (GPIO15 / RX)
+ pin 3  RX   ◄───────────────────────  pin 8   (GPIO14 / TX)
+ pin 6  GND  ────────────────────────  pin 6   (GND)
+```
+- TX goes to RX and RX goes to TX (they cross over).
+- The Pi gets its own 5 V 3 A supply. The Pixhawk's TELEM 5 V pin can't power a Pi 4.
+- For bench testing, a plain **USB cable from the Pixhawk to the Pi** works too.
+
+---
+
+## 7. Testing plan (in this order, no skipping)
+
+| # | Test | Props | Pass when |
+|---|---|---|---|
+| 1 | **Dry run:** Pi + camera only, no Pixhawk | n/a | Video shows the face box and the commands make sense |
+| 2 | **Bench link:** Pixhawk on USB to the Pi | **OFF** | Pi sees PX4; switching to Offboard is accepted |
+| 3 | **Bench TELEM2:** same, but using the TELEM2 wire | **OFF** | Same as #2 |
+| 4 | **Failsafe check:** unplug the Pi while in Offboard | **OFF** | PX4 goes to Position within about 1 s |
+| 5 | **First flight:** open field, 3–5 m up, `--max-fwd 0.5` | ON | Turns toward the target, holds distance, hovers when they leave |
+| 6 | **Tune:** distance, speeds, recognition threshold | ON | Smooth follow |
+
+**For flight tests:** one person flies with a hand on the mode switch. The person being followed knows it's coming. Nobody else within 30 m. In Canada, follow Transport Canada rules: drones over 250 g need registration and a pilot certificate.
+
+---
+
+## 8. Status right now
+- ✅ Camera working on the Pi
+- ✅ OpenCV face detection, live at about 14 fps
+- ✅ Telling faces apart (tested on sample images)
+- 🛠 PX4 parameters (**← you**)
+- 🛠 Pi serial port setup + pymavlink install
+- 🛠 Bench test with the Pixhawk
+- ⏳ First flight
+
+---
+
+## 9. Glossary
+- **PX4:** the flight-control software on the Pixhawk.
+- **QGroundControl (QGC):** the PC app for setting up PX4.
+- **MAVLink:** the language the Pi and Pixhawk use to talk.
+- **Offboard mode:** PX4 mode where an outside computer (our Pi) sends the movement commands.
+- **Position mode:** PX4 holds its position using GPS. Our "safe" mode.
+- **TELEM2:** a serial port on the Pixhawk; we use it for the Pi.
+- **YuNet / SFace:** the two AI models. YuNet *finds* faces; SFace tells *who* it is.
+- **Enroll:** teaching the Pi a person's face (about 15 seconds in front of the camera).

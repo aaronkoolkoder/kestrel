@@ -35,6 +35,7 @@ The kestrel is the bird that can hang still in the wind, lock onto one target, a
 | `stream.py` | Plain live video in the browser (no OpenCV) |
 | `test_opencv.py`, `test_camera.py`, `test_arduino.py` | Hardware checks |
 | `camera.py`, `mjpeg.py` | Shared helpers (camera capture, browser video) |
+| `BREAKDOWN.md` | Plain-English guide to the project + the PX4 setup for teammates |
 | `pixhawk/` | QGroundControl parameter files + instructions for the PX4 setup |
 | `usbnet.sh` | One-time boot script: lets a Mac control the Pi over a single USB-C cable, no Wi-Fi |
 | `models/` | YuNet (MIT) and SFace (Apache-2.0) ONNX models from [opencv_zoo](https://github.com/opencv/opencv_zoo) |
