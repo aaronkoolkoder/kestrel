@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Step 2: check the camera works and OpenCV can read frames from it.
 
-  python3 test_camera.py          # grabs frames, saves camera_test.jpg
-  python3 test_camera.py --show   # live preview window (needs a monitor / VNC), q to quit
+  python3 tests/test_camera.py          # grabs frames, saves camera_test.jpg
+  python3 tests/test_camera.py --show   # live preview window (needs a monitor / VNC), q to quit
 """
+import os
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vision"))
 
 import cv2
 

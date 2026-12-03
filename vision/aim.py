@@ -1,5 +1,5 @@
 """Turret aiming math and the fire rule. Pure Python (no camera, drone or GPIO),
-so it can be unit-tested anywhere:  python3 -m unittest test_aim.py
+so it can be unit-tested anywhere:  python3 -m unittest tests/test_aim.py
 """
 import time
 

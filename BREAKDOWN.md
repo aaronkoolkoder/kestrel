@@ -66,7 +66,7 @@ Safety nets already planned in PX4:
 
 ## 5. Your part: PX4 setup in QGroundControl
 
-Everything is in the [`pixhawk/`](pixhawk/) folder. Full click-by-click steps are in [`pixhawk/INSTRUCTIONS.txt`](pixhawk/INSTRUCTIONS.txt).
+Everything is in the [`firmware/pixhawk/`](firmware/pixhawk/) folder. Full click-by-click steps are in [`firmware/pixhawk/INSTRUCTIONS.txt`](firmware/pixhawk/INSTRUCTIONS.txt).
 
 **Short version (propellers OFF):**
 1. Plug the Pixhawk into the Windows PC by USB and open QGroundControl.
@@ -130,7 +130,7 @@ Everything is in the [`pixhawk/`](pixhawk/) folder. Full click-by-click steps ar
 - ✅ Telling faces apart (tested on sample images)
 - 🛠 PX4 parameters (**← you**)
 - 🛠 Pi serial port setup + pymavlink install
-- 🛠 Turret mode: hover and turn to the nearest person (`turret.py`). Next: reflash the Pi to 64-bit Pi OS for person detection
+- 🛠 Turret mode: hover and turn to the nearest person (`flight/turret.py`). Next: reflash the Pi to 64-bit Pi OS for person detection
 - 🛠 Bench test with the Pixhawk
 - ⏳ First flight
 

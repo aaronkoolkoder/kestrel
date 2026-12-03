@@ -27,31 +27,49 @@ The kestrel is the bird that can hang still in the wind, lock onto one target, a
 - Holybro Pixhawk 6C Mini running PX4
 - A separate 5 V 3 A BEC to power the Pi on the drone
 
-## Files
+## Layout
+```
+vision/     camera + OpenCV: detecting and recognizing faces/people, browser video
+flight/     talking to the Pixhawk and the pump: face follow + turret mode
+firmware/   code/config that runs on other boards: Arduino sketch, PX4 parameter files
+tests/      hardware checks and unit tests
+scripts/    one-time Pi setup (packages, USB-C networking)
+```
+Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/turret.py`.
+
 | File | What it does |
 |---|---|
-| `live_faces.py` | Live camera + face boxes and names in the browser → `http://raspberrypi.local:8000` |
-| `faces.py` | `enroll NAME` / `recognize` / `list` / `forget`: teach it who is who |
-| `face_follow.py` | The follow controller. Sends PX4 velocity setpoints; `--dry-run` to test without a drone |
-| `turret.py` | **Turret mode** (water gun): hover in place, turn to face a person, squirt when centred. `--dry-run`, `--fire`, `--fake-pump` |
-| `aim.py`, `test_aim.py` | Turret aiming math + fire rule, and their tests (`python3 -m unittest test_aim.py`) |
-| `pump.py` | Water pump on GPIO18 through a MOSFET. Run it alone for a bench/LED test |
-| `detectors.py` | Person (YOLO11n) and face (YuNet) detectors for `turret.py` |
-| `vehicle.py` | Pixhawk MAVLink link shared by `face_follow.py` and `turret.py` |
-| `stream.py` | Plain live video in the browser (no OpenCV) |
-| `test_opencv.py`, `test_camera.py`, `test_arduino.py` | Hardware checks |
-| `camera.py`, `mjpeg.py` | Shared helpers (camera capture, browser video) |
+| **vision/** | |
+| `vision/live_faces.py` | Live camera + face boxes and names in the browser → `http://raspberrypi.local:8000` |
+| `vision/faces.py` | `enroll NAME` / `recognize` / `list` / `forget`: teach it who is who |
+| `vision/detectors.py` | Person (YOLO11n) and face (YuNet) detectors for `turret.py` |
+| `vision/aim.py` | Turret aiming math + fire rule |
+| `vision/camera.py`, `vision/mjpeg.py` | Shared helpers (camera capture, browser video) |
+| `vision/stream.py` | Plain live video in the browser (no OpenCV) |
+| `vision/models/` | YuNet (MIT) and SFace (Apache-2.0) ONNX models from [opencv_zoo](https://github.com/opencv/opencv_zoo) |
+| **flight/** | |
+| `flight/face_follow.py` | The follow controller. Sends PX4 velocity setpoints; `--dry-run` to test without a drone |
+| `flight/turret.py` | **Turret mode** (water gun): hover in place, turn to face a person, squirt when centred. `--dry-run`, `--fire`, `--fake-pump` |
+| `flight/vehicle.py` | Pixhawk MAVLink link shared by `face_follow.py` and `turret.py` |
+| `flight/pump.py` | Water pump on GPIO18 through a MOSFET. Run it alone for a bench/LED test |
+| `flight/turret.service` | systemd unit that starts turret mode at boot |
+| **firmware/** | |
+| `firmware/pixhawk/` | QGroundControl parameter files + instructions for the PX4 setup |
+| `firmware/arduino/serial_test/` | Arduino serial test sketch |
+| **tests/** | |
+| `tests/test_opencv.py`, `tests/test_camera.py`, `tests/test_arduino.py` | Hardware checks |
+| `tests/test_aim.py` | Unit tests for `aim.py` (`python3 tests/test_aim.py -v`, runs anywhere) |
+| **scripts/** | |
+| `scripts/setup.sh` | Installs the Pi packages (needs internet) |
+| `scripts/usbnet.sh` | One-time boot script: lets a Mac control the Pi over a single USB-C cable, no Wi-Fi |
 | `BREAKDOWN.md` | Plain-English guide to the project + the PX4 setup for teammates |
-| `pixhawk/` | QGroundControl parameter files + instructions for the PX4 setup |
-| `usbnet.sh` | One-time boot script: lets a Mac control the Pi over a single USB-C cable, no Wi-Fi |
-| `models/` | YuNet (MIT) and SFace (Apache-2.0) ONNX models from [opencv_zoo](https://github.com/opencv/opencv_zoo) |
 
 ## Quick start (on the Pi)
 ```bash
-python3 test_opencv.py                 # OpenCV + models OK?
-python3 live_faces.py --flip           # watch at http://raspberrypi.local:8000
-python3 faces.py enroll Aaron          # look at the camera ~15 s
-python3 face_follow.py --dry-run --flip --target Aaron
+python3 tests/test_opencv.py           # OpenCV + models OK?
+python3 vision/live_faces.py --flip    # watch at http://raspberrypi.local:8000
+python3 vision/faces.py enroll Aaron   # look at the camera ~15 s
+python3 flight/face_follow.py --dry-run --flip --target Aaron
 ```
 
 ## Turret mode (water gun)
@@ -60,17 +78,17 @@ The drone holds its spot (Position hold from GPS, so **outdoors only**) and only
 Person detection needs **64-bit Pi OS** (Ultralytics/PyTorch don't run on 32-bit). On 32-bit, use `--detect face`.
 ```bash
 pip install ultralytics "numpy<2" pymavlink gpiozero --break-system-packages
-yolo export model=yolo11n.pt format=ncnn imgsz=320     # ~15 fps on a Pi 4 at 320 px
+(cd vision && yolo export model=yolo11n.pt format=ncnn imgsz=320)  # ~15 fps on a Pi 4 at 320 px
 
-python3 turret.py --dry-run --flip                     # 1. no drone, no pump: watch :8000
-python3 pump.py                                        # 2. pump/LED alone: 3 short bursts
-python3 turret.py --dry-run --flip --fire              # 3. bench: real pump fires at you, no drone
-python3 turret.py --device /dev/ttyAMA0 --flip         # 4. TELEM2, PROPS OFF: check status + yaw sign
-python3 turret.py --device /dev/ttyAMA0 --flip --fire  # 5. flight, after 1-4 work
+python3 flight/turret.py --dry-run --flip                     # 1. no drone, no pump: watch :8000
+python3 flight/pump.py                                        # 2. pump/LED alone: 3 short bursts
+python3 flight/turret.py --dry-run --flip --fire              # 3. bench: real pump fires at you, no drone
+python3 flight/turret.py --device /dev/ttyAMA0 --flip         # 4. TELEM2, PROPS OFF: check status + yaw sign
+python3 flight/turret.py --device /dev/ttyAMA0 --flip --fire  # 5. flight, after 1-4 work
 ```
-**Start automatically at boot** (no laptop at the field): `turret.service` runs `turret.py` (no `--fire`) whenever the Pi powers on, and retries every 5 s until the Pixhawk answers.
+**Start automatically at boot** (no laptop at the field): `flight/turret.service` runs `flight/turret.py` (no `--fire`) whenever the Pi powers on, and retries every 5 s until the Pixhawk answers.
 ```bash
-sudo cp ~/kestrel/turret.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now turret
+sudo cp ~/kestrel/flight/turret.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now turret
 journalctl -u turret -f          # watch it
 sudo systemctl stop turret       # stop it before running camera/Pixhawk scripts by hand
 ```
@@ -103,7 +121,7 @@ IRF520 parts and modules won't switch from 3.3 V. Don't use them.
 | pin 6 GND | pin 6 GND |
 | pin 1 5V | **not connected** |
 
-PX4 parameters: see [`pixhawk/INSTRUCTIONS.txt`](pixhawk/INSTRUCTIONS.txt).
+PX4 parameters: see [`firmware/pixhawk/INSTRUCTIONS.txt`](firmware/pixhawk/INSTRUCTIONS.txt).
 
 ## Safety
 - `face_follow.py` **never arms, takes off or switches modes.** The pilot takes off, then flips the RC switch to **Offboard** to hand over control, and flips back to **Position** to take it back.
@@ -115,4 +133,4 @@ PX4 parameters: see [`pixhawk/INSTRUCTIONS.txt`](pixhawk/INSTRUCTIONS.txt).
 ## Tuning
 - `--face-size 0.12`: how big the face should be in the frame. Larger means it follows closer.
 - `--max-fwd`, `--max-yaw`: speed limits. Start low.
-- `MATCH_THRESHOLD` in `faces.py` (0.363): raise it if two people get confused.
+- `MATCH_THRESHOLD` in `vision/faces.py` (0.363): raise it if two people get confused.

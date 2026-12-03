@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Check the Arduino is visible over USB serial and talking.
 
-  python3 test_arduino.py              # auto-detect port, 9600 baud
-  python3 test_arduino.py /dev/ttyACM0 115200
+  python3 tests/test_arduino.py              # auto-detect port, 9600 baud
+  python3 tests/test_arduino.py /dev/ttyACM0 115200
 
 Upload arduino/serial_test/serial_test.ino to the Arduino first for a full echo test.
 """

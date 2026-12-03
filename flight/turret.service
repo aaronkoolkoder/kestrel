@@ -1,7 +1,7 @@
 # Starts turret.py automatically when the Pi boots (no laptop needed at the field).
 #
 # Install once on the Pi:
-#   sudo cp ~/kestrel/turret.service /etc/systemd/system/
+#   sudo cp ~/kestrel/flight/turret.service /etc/systemd/system/
 #   sudo systemctl daemon-reload
 #   sudo systemctl enable --now turret
 #
@@ -17,7 +17,7 @@
 # then: sudo cp ... again, sudo systemctl daemon-reload, sudo systemctl restart turret.
 
 # Uses person detection (YOLO11n): needs 64-bit Pi OS, ultralytics installed, and
-# yolo11n_ncnn_model/ exported into ~/kestrel (see README "Turret mode").
+# yolo11n_ncnn_model/ exported into ~/kestrel/vision (see README "Turret mode").
 
 [Unit]
 Description=Kestrel turret mode (turret.py)
@@ -27,7 +27,7 @@ After=network.target
 User=drone
 WorkingDirectory=/home/drone/kestrel
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/python3 /home/drone/kestrel/turret.py --device /dev/ttyAMA0 --flip --port 8000
+ExecStart=/usr/bin/python3 /home/drone/kestrel/flight/turret.py --device /dev/ttyAMA0 --flip --port 8000
 # If the Pixhawk isn't powered yet (no heartbeat) or anything crashes, try again in 5 s.
 Restart=always
 RestartSec=5

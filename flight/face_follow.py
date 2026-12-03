@@ -12,14 +12,18 @@ SAFETY DESIGN
   * No target in view -> commands zero velocity (hover).
 
 USAGE (on the Pi)
-  python3 face_follow.py --dry-run --flip                 # no Pixhawk: prints commands, video at :8000
-  python3 face_follow.py --device /dev/ttyACM0 --flip     # Pixhawk on USB (bench test, PROPS OFF)
-  python3 face_follow.py --device /dev/ttyAMA0 --baud 921600 --flip --target Aaron   # TELEM2 wiring
-  --target NAME  follow only this enrolled person (python3 faces.py enroll NAME); default: biggest face
+  python3 flight/face_follow.py --dry-run --flip                 # no Pixhawk: prints commands, video at :8000
+  python3 flight/face_follow.py --device /dev/ttyACM0 --flip     # Pixhawk on USB (bench test, PROPS OFF)
+  python3 flight/face_follow.py --device /dev/ttyAMA0 --baud 921600 --flip --target Aaron   # TELEM2 wiring
+  --target NAME  follow only this enrolled person (python3 vision/faces.py enroll NAME); default: biggest face
 """
 import argparse
 import math
+import os
+import sys
 import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vision"))
 
 import cv2
 from libcamera import Transform

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Run once on the Raspberry Pi (needs internet):  bash setup.sh
+# Run once on the Raspberry Pi (needs internet):  bash scripts/setup.sh
 set -e
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 sudo apt update
 sudo apt install -y python3-opencv python3-picamera2 python3-serial python3-numpy

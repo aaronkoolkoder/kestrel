@@ -2,16 +2,16 @@
 """Step 3: tell distinct faces apart (OpenCV YuNet detector + SFace recognizer).
 
 Enroll each person (look at the camera, move your head a little):
-  python3 faces.py enroll Aaron
-  python3 faces.py enroll Sam
+  python3 vision/faces.py enroll Aaron
+  python3 vision/faces.py enroll Sam
 Enroll from photos instead of the camera:
-  python3 faces.py enroll Sam --images pic1.jpg pic2.jpg
+  python3 vision/faces.py enroll Sam --images pic1.jpg pic2.jpg
 List / remove:
-  python3 faces.py list
-  python3 faces.py forget Sam
+  python3 vision/faces.py list
+  python3 vision/faces.py forget Sam
 Recognize live:
-  python3 faces.py recognize           # prints names, saves faces_latest.jpg
-  python3 faces.py recognize --show    # live window (needs monitor / VNC)
+  python3 vision/faces.py recognize           # prints names, saves faces_latest.jpg
+  python3 vision/faces.py recognize --show    # live window (needs monitor / VNC)
 """
 import argparse
 import os
@@ -140,7 +140,7 @@ def identify(db, feat):
 def recognize(show, seconds):
     db = load_db()
     if not db:
-        sys.exit("Nobody enrolled yet. Run: python3 faces.py enroll <name>")
+        sys.exit("Nobody enrolled yet. Run: python3 vision/faces.py enroll <name>")
     detector, recognizer = load_models()
     from camera import Camera
     cam = Camera()

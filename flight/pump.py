@@ -8,9 +8,9 @@ Wiring (MOSFET legs, text facing you: Gate, Drain, Source):
   Schottky diode across the pump, stripe toward plus
 
 Bench test (no MOSFET yet? put an LED + 180 ohm from GPIO18 to GND instead):
-  python3 pump.py                 # 3 bursts of 0.3 s, 1 s apart
-  python3 pump.py --burst 0.5 --count 1
-  python3 pump.py --fake          # no GPIO, just prints (works on any computer)
+  python3 flight/pump.py                 # 3 bursts of 0.3 s, 1 s apart
+  python3 flight/pump.py --burst 0.5 --count 1
+  python3 flight/pump.py --fake          # no GPIO, just prints (works on any computer)
 """
 import argparse
 import atexit

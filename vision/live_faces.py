@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Live camera + face detection (and recognition, if people are enrolled) in the browser.
 
-  python3 live_faces.py --flip         # open http://raspberrypi.local:8000 on the Mac
+  python3 vision/live_faces.py --flip         # open http://raspberrypi.local:8000 on the Mac
 Options: --flip (rotate 180), --port 8000, --thresh 0.6 (detector confidence)
-Enrolled people (python3 faces.py enroll NAME) are labelled by name; others show "face"/"Unknown".
+Enrolled people (python3 vision/faces.py enroll NAME) are labelled by name; others show "face"/"Unknown".
 """
 import argparse
 import socketserver

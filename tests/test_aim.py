@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Tests for the turret aiming math and fire rule. Runs anywhere (no Pi needed):
-    python3 -m unittest test_aim.py -v
+    python3 -m unittest tests/test_aim.py -v
 """
+import os
+import sys
 import unittest
 
-import aim
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vision"))
+
+import aim  # noqa: E402
 
 
 class FakeClock:

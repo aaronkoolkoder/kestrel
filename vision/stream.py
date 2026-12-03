@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Live camera view in a web browser (MJPEG over HTTP). No OpenCV needed.
 
-  python3 stream.py            # then open http://raspberrypi.local:8000 on the Mac
-  python3 stream.py --flip     # rotate 180 degrees (camera mounted upside down)
-  python3 stream.py --size 1296x972 --port 8000
+  python3 vision/stream.py            # then open http://raspberrypi.local:8000 on the Mac
+  python3 vision/stream.py --flip     # rotate 180 degrees (camera mounted upside down)
+  python3 vision/stream.py --size 1296x972 --port 8000
 """
 import argparse
 import io

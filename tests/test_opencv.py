@@ -9,7 +9,7 @@ try:
     import cv2
     import numpy as np
 except ImportError as e:
-    sys.exit(f"FAIL: {e}\n  -> run: bash setup.sh")
+    sys.exit(f"FAIL: {e}\n  -> run: bash scripts/setup.sh")
 
 print(f"OpenCV version : {cv2.__version__}")
 print(f"NumPy version  : {np.__version__}")
@@ -34,7 +34,7 @@ for name in ("FaceDetectorYN", "FaceRecognizerSF"):
 here = os.path.dirname(os.path.abspath(__file__))
 for m in ("face_detection_yunet_2022mar.onnx", "face_detection_yunet_2023mar.onnx",
           "face_recognition_sface_2021dec.onnx"):
-    p = os.path.join(here, "models", m)
+    p = os.path.join(here, "..", "vision", "models", m)
     exists = os.path.isfile(p) and os.path.getsize(p) > 10_000
     print(f"model {m:<38}: {'OK' if exists else 'missing'}")
 
