@@ -6,7 +6,7 @@ Always returns BGR frames so OpenCV can use them directly.
   Camera(source="clip.mp4")      a video file instead (testing on a laptop); read() -> None at the end
 
 If the Pi camera stops delivering frames, read() raises CameraStalled instead of waiting
-forever (on the drone it stalled once ~30-60 s after boot; a fresh process gets it back).
+forever (on the drone it stalled every 1-8 minutes; a fresh process gets it back).
 """
 import concurrent.futures
 

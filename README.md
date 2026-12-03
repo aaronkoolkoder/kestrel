@@ -93,7 +93,7 @@ sudo cp ~/kestrel/flight/turret.service /etc/systemd/system/ && sudo systemctl d
 journalctl -u turret -f          # watch it
 sudo systemctl stop turret       # stop it before running camera/Pixhawk scripts by hand
 ```
-If the Pi camera stops giving frames (on the drone it stalled once, 30-60 s after every power-on), `turret.py` prints `CAMERA STALLED`, switches the pump off, sends a hold and exits; the service restarts it with a fresh camera about 5 s later. `scripts/setup.sh` also stops the desktop's audio/video service (WirePlumber) probing the camera at login, so it can't grab the camera before `turret.py` does. By hand:
+If the Pi camera stops giving frames (on the drone it stalled every 1-8 minutes), `turret.py` prints `CAMERA STALLED`, switches the pump off, sends a hold and exits; the service restarts it with a fresh camera about 5 s later. `scripts/setup.sh` also stops the desktop's audio/video service (WirePlumber) probing the camera at login, so it can't grab the camera before `turret.py` does. By hand:
 ```bash
 sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumber/51-kestrel-no-cameras.lua /etc/wireplumber/main.lua.d/
 ```
