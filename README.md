@@ -67,24 +67,25 @@ Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/
 ## Quick start (on the Pi)
 ```bash
 python3 tests/test_opencv.py           # OpenCV + models OK?
-python3 vision/live_faces.py --flip    # watch at http://raspberrypi.local:8000
+python3 vision/live_faces.py           # watch at http://raspberrypi.local:8000
 python3 vision/faces.py enroll Aaron   # look at the camera ~15 s
-python3 flight/face_follow.py --dry-run --flip --target Aaron
+python3 flight/face_follow.py --dry-run --target Aaron
 ```
 
 ## Turret mode (water gun)
 The drone holds its spot (Position hold from GPS, so **outdoors only**) and only turns (yaw) to keep the nearest person (biggest box) on the crosshair. It stays locked on that person and only switches when someone else's box is clearly bigger (`--switch-ratio`, default 1.3x), so two people at about the same distance don't make it twitch back and forth. When the person stays within ±5% of the crosshair for 5 frames in a row, it fires a 0.3 s burst. After that it waits 1.5 s and stops after 20 bursts.
 
 Person detection needs **64-bit Pi OS** (Ultralytics/PyTorch don't run on 32-bit). On 32-bit, use `--detect face`.
+The camera is mounted the right way up, so the commands below have no `--flip`. Add `--flip` only if the picture at :8000 is upside down.
 ```bash
 pip install ultralytics "numpy<2" pymavlink gpiozero --break-system-packages
 (cd vision && yolo export model=yolo11n.pt format=ncnn imgsz=320)  # ~15 fps on a Pi 4 at 320 px
 
-python3 flight/turret.py --dry-run --flip                     # 1. no drone, no pump: watch :8000
+python3 flight/turret.py --dry-run                            # 1. no drone, no pump: watch :8000
 python3 flight/pump.py                                        # 2. pump/LED alone: 3 short bursts
-python3 flight/turret.py --dry-run --flip --fire              # 3. bench: real pump fires at you, no drone
-python3 flight/turret.py --device /dev/ttyAMA0 --flip         # 4. TELEM2, PROPS OFF: check status + yaw sign
-python3 flight/turret.py --device /dev/ttyAMA0 --flip --fire  # 5. flight, after 1-4 work
+python3 flight/turret.py --dry-run --fire                     # 3. bench: real pump fires at you, no drone
+python3 flight/turret.py --device /dev/ttyAMA0                # 4. TELEM2, PROPS OFF: check status + yaw sign
+python3 flight/turret.py --device /dev/ttyAMA0 --fire         # 5. flight, after 1-4 work
 ```
 **Start automatically at boot** (no laptop at the field): `flight/turret.service` runs `flight/turret.py` (no `--fire`) whenever the Pi powers on, and retries every 5 s until the Pixhawk answers.
 ```bash

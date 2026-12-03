@@ -18,6 +18,8 @@
 
 # Uses person detection (YOLO11n): needs 64-bit Pi OS, ultralytics installed, and
 # yolo11n_ncnn_model/ exported into ~/kestrel/vision (see README "Turret mode").
+# The camera is mounted the right way up, so no --flip (add it if the picture at :8000
+# is upside down).
 
 [Unit]
 Description=Kestrel turret mode (turret.py)
@@ -27,7 +29,7 @@ After=network.target
 User=drone
 WorkingDirectory=/home/drone/kestrel
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/python3 /home/drone/kestrel/flight/turret.py --device /dev/ttyAMA0 --flip --port 8000
+ExecStart=/usr/bin/python3 /home/drone/kestrel/flight/turret.py --device /dev/ttyAMA0 --port 8000
 # If the Pixhawk isn't powered yet (no heartbeat) or anything crashes, try again in 5 s.
 Restart=always
 RestartSec=5

@@ -13,11 +13,11 @@ SAFETY DESIGN
   * Only aim at people who agreed to be sprayed.
 
 USAGE (on the Pi)
-  python3 flight/turret.py --dry-run --flip                      # no Pixhawk, no pump: watch :8000
-  python3 flight/turret.py --dry-run --flip --fire --fake-pump   # see when it WOULD fire
-  python3 flight/turret.py --dry-run --flip --fire               # bench: real pump/LED on GPIO18, no drone
-  python3 flight/turret.py --device /dev/ttyAMA0 --flip          # TELEM2, props OFF: check yaw commands
-  python3 flight/turret.py --device /dev/ttyAMA0 --flip --fire   # flight (after the tests above)
+  python3 flight/turret.py --dry-run                             # no Pixhawk, no pump: watch :8000
+  python3 flight/turret.py --dry-run --fire --fake-pump          # see when it WOULD fire
+  python3 flight/turret.py --dry-run --fire                      # bench: real pump/LED on GPIO18, no drone
+  python3 flight/turret.py --device /dev/ttyAMA0                 # TELEM2, props OFF: check yaw commands
+  python3 flight/turret.py --device /dev/ttyAMA0 --fire          # flight (after the tests above)
 Simulator (PX4 SITL on the same computer, video file instead of the camera):
   python3 flight/turret.py --device udpin:0.0.0.0:14540 --source clip.mp4 --fire --fake-pump
 """
