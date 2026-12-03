@@ -16,6 +16,9 @@
 # after the pilot flips SwC to the middle (Offboard). To allow water, add --fire below,
 # then: sudo cp ... again, sudo systemctl daemon-reload, sudo systemctl restart turret.
 
+# Uses person detection (YOLO11n): needs 64-bit Pi OS, ultralytics installed, and
+# yolo11n_ncnn_model/ exported into ~/kestrel (see README "Turret mode").
+
 [Unit]
 Description=Kestrel turret mode (turret.py)
 After=network.target
@@ -24,7 +27,7 @@ After=network.target
 User=drone
 WorkingDirectory=/home/drone/kestrel
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/python3 /home/drone/kestrel/turret.py --device /dev/ttyAMA0 --flip --detect face --port 8000
+ExecStart=/usr/bin/python3 /home/drone/kestrel/turret.py --device /dev/ttyAMA0 --flip --port 8000
 # If the Pixhawk isn't powered yet (no heartbeat) or anything crashes, try again in 5 s.
 Restart=always
 RestartSec=5

@@ -130,6 +130,7 @@ Everything is in the [`pixhawk/`](pixhawk/) folder. Full click-by-click steps ar
 - ✅ Telling faces apart (tested on sample images)
 - 🛠 PX4 parameters (**← you**)
 - 🛠 Pi serial port setup + pymavlink install
+- 🛠 Turret mode: hover and turn to the nearest person (`turret.py`). Next: reflash the Pi to 64-bit Pi OS for person detection
 - 🛠 Bench test with the Pixhawk
 - ⏳ First flight
 

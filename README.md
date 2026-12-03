@@ -19,6 +19,7 @@ The kestrel is the bird that can hang still in the wind, lock onto one target, a
 | Live face detection in the browser | ✅ ~14 fps on a Pi 4 |
 | Recognizing distinct faces | ✅ tested on sample images; live enrollment next |
 | Pixhawk link + face follow | 🛠 code written, bench test next |
+| Turret mode (hover, turn to nearest person) | 🛠 code written; needs 64-bit Pi OS for person detection, then bench test |
 
 ## Hardware
 - Raspberry Pi 4B running Raspberry Pi OS Bookworm (32-bit)
@@ -54,7 +55,7 @@ python3 face_follow.py --dry-run --flip --target Aaron
 ```
 
 ## Turret mode (water gun)
-The drone holds its spot (Position hold from GPS, so **outdoors only**) and only turns (yaw) to keep the biggest person on the crosshair. When the person stays within ±5% of the crosshair for 5 frames in a row, it fires a 0.3 s burst. After that it waits 1.5 s and stops after 20 bursts.
+The drone holds its spot (Position hold from GPS, so **outdoors only**) and only turns (yaw) to keep the nearest person (biggest box) on the crosshair. It stays locked on that person and only switches when someone else's box is clearly bigger (`--switch-ratio`, default 1.3x), so two people at about the same distance don't make it twitch back and forth. When the person stays within ±5% of the crosshair for 5 frames in a row, it fires a 0.3 s burst. After that it waits 1.5 s and stops after 20 bursts.
 
 Person detection needs **64-bit Pi OS** (Ultralytics/PyTorch don't run on 32-bit). On 32-bit, use `--detect face`.
 ```bash

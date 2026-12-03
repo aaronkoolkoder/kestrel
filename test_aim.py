@@ -29,6 +29,28 @@ class TestAim(unittest.TestCase):
         self.assertEqual(aim.yaw_rate_deg(-1.0), -30.0)           # turns left
 
 
+class TestPickTarget(unittest.TestCase):
+    A = (100, 100, 50, 100)      # area 5000
+    B = (400, 100, 52, 105)      # area 5460: a bit bigger than A
+    C = (400, 50, 100, 200)      # area 20000: clearly nearer
+
+    def test_empty(self):
+        self.assertIsNone(aim.pick_target([], self.A))
+
+    def test_first_pick_is_biggest(self):
+        self.assertEqual(aim.pick_target([self.A, self.B]), self.B)
+
+    def test_sticks_when_other_only_slightly_bigger(self):
+        moved = (105, 100, 50, 100)              # A moved a little
+        self.assertEqual(aim.pick_target([moved, self.B], self.A), moved)
+
+    def test_switches_when_other_clearly_nearer(self):
+        self.assertEqual(aim.pick_target([self.A, self.C], self.A), self.C)
+
+    def test_takes_nearest_when_old_target_gone(self):
+        self.assertEqual(aim.pick_target([self.B], self.A), self.B)
+
+
 class TestFireRule(unittest.TestCase):
     def setUp(self):
         self.clock = FakeClock()

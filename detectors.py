@@ -66,8 +66,3 @@ class FaceDetector:
                 label = f"{who} {score:.2f}"
             out.append((float(box[0]), float(box[1]), float(box[2]), float(box[3]), float(d[-1]), label))
         return out
-
-
-def biggest(targets):
-    """Biggest box = probably the closest person."""
-    return max(targets, key=lambda t: t[2] * t[3]) if targets else None

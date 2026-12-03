@@ -31,7 +31,7 @@ import cv2
 import aim
 import mjpeg
 from camera import Camera
-from detectors import FaceDetector, PersonDetector, biggest
+from detectors import FaceDetector, PersonDetector
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 g = ap.add_argument_group("connection")
@@ -51,6 +51,8 @@ g = ap.add_argument_group("aiming")
 g.add_argument("--yaw-gain", type=float, default=40.0, help="deg/s of turn per unit of offset")
 g.add_argument("--max-yaw", type=float, default=30.0, help="max yaw rate deg/s")
 g.add_argument("--deadband", type=float, default=0.05, help="no turning inside +-this offset")
+g.add_argument("--switch-ratio", type=float, default=1.3,
+               help="switch to another person only if their box is this many times bigger (nearer)")
 g.add_argument("--aim-x", type=float, default=0.0, help="crosshair shift left/right (-1..1), from spray tests")
 g.add_argument("--aim-y", type=float, default=0.0, help="crosshair shift up/down (-1..1), drawn only")
 g = ap.add_argument_group("water")
@@ -118,6 +120,7 @@ def draw(frame, tgt, err, yaw_deg, status, firing):
 # ---------------- Main loop ----------------
 print("Running. Ctrl+C to stop.", flush=True)
 hold = None            # (north, east, down) latched when Offboard starts
+tgt = None             # person being tracked (kept until someone is clearly nearer)
 frames, last_print, fps, t_prev = 0, 0.0, 0.0, time.time()
 try:
     while True:
@@ -127,7 +130,7 @@ try:
             print("End of video.", flush=True)
             break
         H, W = frame.shape[:2]
-        tgt = biggest(detector.detect(frame))
+        tgt = aim.pick_target(detector.detect(frame), tgt, a.switch_ratio)
 
         err, yaw_deg = None, 0.0
         if tgt is not None:

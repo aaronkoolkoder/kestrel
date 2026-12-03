@@ -22,6 +22,34 @@ def yaw_rate_deg(err, gain=40.0, max_rate=30.0, deadband=0.05):
     return clamp(gain * err, -max_rate, max_rate)
 
 
+def _area(b):
+    return b[2] * b[3]
+
+
+def _iou(a, b):
+    ix = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = _area(a) + _area(b) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def pick_target(targets, prev=None, switch_ratio=1.3, min_iou=0.3):
+    """Pick the nearest person (biggest box), but stay on the one we were tracking
+    unless someone else is clearly nearer (box area > switch_ratio x ours).
+    Stops the drone twitching between two people at about the same distance.
+    targets: list of (x, y, w, h, ...). prev: the box picked last frame, or None."""
+    if not targets:
+        return None
+    nearest = max(targets, key=_area)
+    if prev is None:
+        return nearest
+    same = max(targets, key=lambda t: _iou(t, prev))
+    if _iou(same, prev) < min_iou:
+        return nearest                      # lost the old one: take the nearest
+    return nearest if _area(nearest) > switch_ratio * _area(same) else same
+
+
 class FireRule:
     """Decides when to fire a water burst.
 
