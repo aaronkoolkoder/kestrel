@@ -101,6 +101,7 @@ sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumb
 - With a Pixhawk connected, the pump fires only when the drone is **armed and in Offboard**. Without `--fire` it never fires.
 - In Offboard it holds the position it had when you flipped the switch. Flip back to Position to take over.
 - Spray hits off to one side? Shift the crosshair with `--aim-x 0.03` (positive = right).
+- **Frame rate:** `--rate` sets the maximum frames per second (default 10). On a Pi 4 with 32-bit Pi OS in face mode the loop manages about 15 fps while someone watches the video page and about 18 when nobody does (face detection takes ~48 ms a frame; the page's JPEG takes ~13 ms and is only made while the page is open). The pump still waits ~0.5 s on target at any rate (`--lock-frames` overrides).
 - Firing at people too far away to reach? Use `--min-height 0.3`: it then fires only when the person's box fills at least 30% of the image height.
 - Camera Module 3 Wide: add `--height 360` to keep the full 120° view.
 - Laptop/simulator test: `--source video.mp4` instead of the camera, and `--device udpin:0.0.0.0:14540` for PX4 SITL.

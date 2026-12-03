@@ -52,6 +52,8 @@ g.add_argument("--flip", action="store_true", help="camera mounted upside down")
 g.add_argument("--width", type=int, default=640)
 g.add_argument("--height", type=int, default=480, help="use 360 with Camera Module 3 Wide to keep the full 120 deg")
 g.add_argument("--port", type=int, default=8000, help="video page port (0 = off)")
+g.add_argument("--rate", type=float, default=10.0,
+               help="max frames per second (a Pi 4 on 32-bit Pi OS manages ~15 in face mode)")
 g = ap.add_argument_group("aiming")
 g.add_argument("--yaw-gain", type=float, default=40.0, help="deg/s of turn per unit of offset")
 g.add_argument("--max-yaw", type=float, default=30.0, help="max yaw rate deg/s")
@@ -65,7 +67,8 @@ g.add_argument("--fire", action="store_true", help="allow the pump to fire at al
 g.add_argument("--fake-pump", action="store_true", help="print instead of switching GPIO")
 g.add_argument("--pin", type=int, default=18, help="pump MOSFET gate, BCM numbering (18 = pin 12)")
 g.add_argument("--burst", type=float, default=0.3, help="seconds per burst")
-g.add_argument("--lock-frames", type=int, default=5, help="frames in a row on target before firing")
+g.add_argument("--lock-frames", type=int,
+               help="frames in a row on target before firing (default: half a second's worth at --rate)")
 g.add_argument("--tolerance", type=float, default=0.05, help="'centred' = within +-this offset")
 g.add_argument("--min-height", type=float, default=0.0,
                help="fire only if the person's box is at least this fraction of image height (range limit)")
@@ -77,8 +80,12 @@ g.add_argument("--save", help="also write the annotated video to this .mp4 file"
 a = ap.parse_args()
 if a.burst > 1.0:
     raise SystemExit("--burst over 1 s is not allowed.")
+if not 1 <= a.rate <= 30:
+    raise SystemExit("--rate must be 1-30 frames per second.")
+if a.lock_frames is None:
+    a.lock_frames = max(1, round(a.rate / 2))   # on target for ~0.5 s before firing, at any --rate
 
-RATE_HZ = 10
+RATE_HZ = a.rate
 signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
 
 # ---------------- Set up ----------------
