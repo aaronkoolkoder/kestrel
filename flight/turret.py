@@ -7,6 +7,7 @@ SAFETY DESIGN
     Only then does PX4 obey: it holds the spot where Offboard started and only turns (yaw).
     Flip back to Position (or move the sticks) to take control back instantly.
   * No person in view -> hold still, no turning.
+  * Camera stops giving frames (3 s) -> pump off, hold sent, exit; turret.service restarts it.
   * The pump NEVER fires unless --fire is given. With a Pixhawk connected it also needs
     the drone ARMED and in OFFBOARD. Bursts are short (0.3 s), with a cooldown and a
     per-run limit. The pump is switched off on exit, Ctrl+C or crash.
@@ -34,7 +35,7 @@ import cv2
 
 import aim
 import mjpeg
-from camera import Camera
+from camera import Camera, CameraStalled
 from detectors import FaceDetector, PersonDetector
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -126,10 +127,16 @@ print("Running. Ctrl+C to stop.", flush=True)
 hold = None            # (north, east, down) latched when Offboard starts
 tgt = None             # person being tracked (kept until someone is clearly nearer)
 frames, last_print, fps, t_prev = 0, 0.0, 0.0, time.time()
+stalled = False        # camera stopped giving frames -> exit, so turret.service restarts us
 try:
     while True:
         t0 = time.time()
-        frame = cam.read()
+        try:
+            frame = cam.read()
+        except CameraStalled as e:
+            print(f"CAMERA STALLED: {e}. Exiting so the service restarts with a fresh camera.", flush=True)
+            stalled = True
+            break
         if frame is None:
             print("End of video.", flush=True)
             break
@@ -209,4 +216,6 @@ finally:
     cam.close()
     if writer:
         writer.release()
-    print(f"Stopped: pump off, sent hold. Bursts fired: {rule.bursts}")
+    print(f"Stopped: pump off, sent hold. Bursts fired: {rule.bursts}", flush=True)
+    if stalled:
+        os._exit(3)    # Picamera2's threads can keep a stalled process alive; systemd restarts it in 5 s
