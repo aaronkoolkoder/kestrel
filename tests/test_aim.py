@@ -2,6 +2,7 @@
 """Tests for the turret aiming math and fire rule. Runs anywhere (no Pi needed):
     python3 -m unittest tests/test_aim.py -v
 """
+import math
 import os
 import sys
 import unittest
@@ -53,6 +54,48 @@ class TestPickTarget(unittest.TestCase):
 
     def test_takes_nearest_when_old_target_gone(self):
         self.assertEqual(aim.pick_target([self.B], self.A), self.B)
+
+
+class TestFollow(unittest.TestCase):
+    def test_range_from_box(self):
+        f = aim.focal_px(640, 54.0)                       # ~628 px
+        self.assertAlmostEqual(aim.estimate_range(f * 1.7 / 4.0, f), 4.0)
+        self.assertGreater(aim.estimate_range(50, f), aim.estimate_range(100, f))
+
+    def test_bearing(self):
+        f = aim.focal_px(640, 54.0)
+        self.assertAlmostEqual(aim.bearing_rad(320, 640, f), 0.0)
+        self.assertAlmostEqual(math.degrees(aim.bearing_rad(640, 640, f)), 27.0)
+        self.assertLess(aim.bearing_rad(100, 640, f), 0.0)
+
+    def test_holds_near_wanted_distance(self):
+        self.assertEqual(aim.follow_speed(4.25, 0.0, want_m=4.0), 0.0)
+        self.assertEqual(aim.follow_speed(3.75, 0.0, want_m=4.0), 0.0)
+
+    def test_approaches_and_backs_off(self):
+        self.assertGreater(aim.follow_speed(8.0, 0.0), 0.0)
+        self.assertLess(aim.follow_speed(2.0, 0.0), 0.0)
+
+    def test_speed_limits(self):
+        self.assertEqual(aim.follow_speed(50.0, 0.0, max_fwd=1.5), 1.5)
+        self.assertEqual(aim.follow_speed(0.5, 0.0, max_back=0.7), -0.7)
+
+    def test_turns_before_moving(self):
+        centred = aim.follow_speed(8.0, 0.0)
+        self.assertLess(aim.follow_speed(8.0, 0.3), centred)
+        self.assertEqual(aim.follow_speed(8.0, 0.6), 0.0)  # person off to the side: turn only
+
+    def test_clipped_box_never_approaches(self):
+        self.assertEqual(aim.follow_speed(8.0, 0.0, clipped=True), 0.0)
+        self.assertLess(aim.follow_speed(2.0, 0.0, clipped=True), 0.0)
+
+    def test_leash(self):
+        self.assertEqual(aim.leash(1.0, 0.0, 5.0, 0.0, 0.0, 0.0, 20.0), (1.0, 0.0))    # inside
+        self.assertEqual(aim.leash(1.0, 0.0, 20.0, 0.0, 0.0, 0.0, 20.0), (0.0, 0.0))   # at edge, going out
+        self.assertEqual(aim.leash(-1.0, 0.0, 20.0, 0.0, 0.0, 0.0, 20.0), (-1.0, 0.0)) # coming back in
+        vn, ve = aim.leash(1.0, 1.0, 20.0, 0.0, 0.0, 0.0, 20.0)                        # slides along the edge
+        self.assertAlmostEqual(vn, 0.0)
+        self.assertAlmostEqual(ve, 1.0)
 
 
 class TestFireRule(unittest.TestCase):

@@ -74,3 +74,12 @@ class Vehicle:
             0, self.m.target_system, self.m.target_component,
             self.mavutil.mavlink.MAV_FRAME_LOCAL_NED, mask,
             north, east, down, 0, 0, 0, 0, 0, 0, 0, yaw_rate)
+
+    def send_velocity_alt_and_yaw(self, vn, ve, down, yaw_rate):
+        """Fly at (north, east) velocity m/s, hold height `down` (metres, NED) and turn at yaw_rate (rad/s).
+        Used by turret.py --follow: moving toward/away from the person without climbing or sinking."""
+        mask = 0b0000_0101_1110_0011  # use z position + x/y velocity + yaw rate
+        self.m.mav.set_position_target_local_ned_send(
+            0, self.m.target_system, self.m.target_component,
+            self.mavutil.mavlink.MAV_FRAME_LOCAL_NED, mask,
+            0, 0, down, vn, ve, 0, 0, 0, 0, 0, yaw_rate)

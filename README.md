@@ -20,6 +20,8 @@ The kestrel is the bird that can hang still in the wind, lock onto one target, a
 | Recognizing distinct faces | ✅ tested on sample images; live enrollment next |
 | Pixhawk link + face follow | 🛠 code written, bench test next |
 | Turret mode (hover, turn to nearest person) | 🛠 code written; needs 64-bit Pi OS for person detection, then bench test |
+| Follow mode (`turret.py --follow`: fly after the person) | 🛠 passes in the simulator; bench test next |
+| Laptop simulator (`turret.py --sim`) | ✅ PX4 SITL + virtual or 3D Gazebo world, see [`sim/README.md`](sim/README.md) |
 
 ## Hardware
 - Raspberry Pi 4B running Raspberry Pi OS Bookworm (32-bit)
@@ -34,6 +36,7 @@ flight/     talking to the Pixhawk and the pump: face follow + turret mode
 firmware/   code/config that runs on other boards: Arduino sketch, PX4 parameter files
 tests/      hardware checks and unit tests
 scripts/    one-time Pi setup (packages, USB-C networking)
+sim/        laptop simulator: runs flight/turret.py against simulated PX4 + a virtual camera
 ```
 Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/turret.py`.
 
@@ -62,6 +65,8 @@ Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/
 | **scripts/** | |
 | `scripts/setup.sh` | Installs the Pi packages (needs internet) |
 | `scripts/usbnet.sh` | One-time boot script: lets a Mac control the Pi over a single USB-C cable, no Wi-Fi |
+| **sim/** | |
+| `sim/run.py` | The simulator in one command (`python3 flight/turret.py --sim walk` runs it). See [`sim/README.md`](sim/README.md) |
 | `BREAKDOWN.md` | Plain-English guide to the project + the PX4 setup for teammates |
 
 ## Quick start (on the Pi)
@@ -98,7 +103,22 @@ sudo systemctl stop turret       # stop it before running camera/Pixhawk scripts
 - Spray hits off to one side? Shift the crosshair with `--aim-x 0.03` (positive = right).
 - Firing at people too far away to reach? Use `--min-height 0.3`: it then fires only when the person's box fills at least 30% of the image height.
 - Camera Module 3 Wide: add `--height 360` to keep the full 120° view.
-- Laptop/simulator test: `--source video.mp4` instead of the camera, and `--device udpin:0.0.0.0:14540` for PX4 SITL.
+- Video file instead of the camera: `--source video.mp4`.
+
+**Follow mode** (`--follow`): as well as turning, the drone flies toward or away from the person to keep them about 4 m away (`--follow-dist`), so they stay in spray range when they walk off. It guesses distance from the person's box height, holds the height it had when you switched to Offboard, flies at most 1.5 m/s (`--max-speed`), and never goes more than 15 m from where Offboard started (`--leash`). It won't move closer while the person's head or feet are cut off by the image edge, so hover low (about 2 m). Someone sitting or crouching looks further away than they are, so keep `--follow-dist` generous. Test it in the simulator first, then outdoors with plenty of room.
+```bash
+python3 flight/turret.py --device /dev/ttyAMA0 --flip --follow         # after steps 1-5 above work
+```
+
+## Simulator (laptop, no drone)
+Runs this `turret.py`, unchanged, against simulated PX4 firmware and a virtual camera full of walking people, then prints PASS/FAIL. It always uses the code as it is in your checkout, uncommitted edits included.
+```bash
+sim/setup_mac.sh                                  # once (Mac): PX4 + Python packages, ~10 min
+python3 flight/turret.py --sim walk               # turret mode
+python3 flight/turret.py --sim lead --follow      # follow mode; any turret.py option works with --sim
+python3 flight/turret.py --sim walk --gazebo      # 3D world (sim/setup_gazebo.sh once first)
+```
+Scenarios, scoring and the Gazebo setup: [`sim/README.md`](sim/README.md).
 
 **Pump wiring** (logic-level MOSFET such as IRLB8721; legs Gate, Drain, Source with the text facing you):
 

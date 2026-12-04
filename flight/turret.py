@@ -1,12 +1,22 @@
 #!/usr/bin/env python3
 """Turret mode: hover in place, turn to face a person, squirt water when they're centred.
+With --follow it also flies toward/away from the person to stay in spray range.
 
 SAFETY DESIGN
   * This script NEVER arms, takes off, or changes flight mode.
   * The pilot takes off in Position mode, then flips the RC mode switch to OFFBOARD.
     Only then does PX4 obey: it holds the spot where Offboard started and only turns (yaw).
     Flip back to Position (or move the sticks) to take control back instantly.
-  * No person in view -> hold still, no turning.
+  * --follow: also flies forward/back (default max 1.5 m/s forward, 0.7 m/s back) to keep the
+    person about --follow-dist metres (default 4) away. Holds the height it had when Offboard
+    started, only moves once roughly facing the person, and never goes more than --leash metres
+    (default 15) from where Offboard started. Distance is guessed from box height, so someone
+    sitting or crouching looks further away than they are: keep --follow-dist generous.
+    It never moves closer while the person's head or feet are cut off by the image edge, so
+    hover low (~2 m): from 3 m up, feet leave a 5-deg-tilted OV5647's view at ~6.5 m.
+  * No person in view -> hold still, no turning. With --follow: stop where it is, but keep
+    turning the way they went for up to --search-time s (default 2) to find them again after
+    they walk past close by; then hold still.
   * The pump NEVER fires unless --fire is given. With a Pixhawk connected it also needs
     the drone ARMED and in OFFBOARD. Bursts are short (0.3 s), with a cooldown and a
     per-run limit. The pump is switched off on exit, Ctrl+C or crash.
@@ -18,8 +28,10 @@ USAGE (on the Pi)
   python3 flight/turret.py --dry-run --flip --fire               # bench: real pump/LED on GPIO18, no drone
   python3 flight/turret.py --device /dev/ttyAMA0 --flip          # TELEM2, props OFF: check yaw commands
   python3 flight/turret.py --device /dev/ttyAMA0 --flip --fire   # flight (after the tests above)
-Simulator (PX4 SITL on the same computer, video file instead of the camera):
-  python3 flight/turret.py --device udpin:0.0.0.0:14540 --source clip.mp4 --fire --fake-pump
+  python3 flight/turret.py --device /dev/ttyAMA0 --flip --follow # follow people (after the tests above)
+Simulator on a laptop (PX4 SITL + virtual world, see sim/README.md):
+  python3 flight/turret.py --sim walk              # this script, unchanged, in the simulator
+  python3 flight/turret.py --sim walk --follow     # any option below works with --sim
 """
 import argparse
 import math
@@ -27,6 +39,14 @@ import os
 import signal
 import sys
 import time
+
+if "--sim" in sys.argv:   # hand over to the laptop simulator, which then runs this file with a virtual camera
+    _i = sys.argv.index("--sim")
+    _named = _i + 1 < len(sys.argv) and not sys.argv[_i + 1].startswith("-")   # --sim SCENARIO
+    _scenario = sys.argv[_i + 1:_i + 2] if _named else []
+    _rest = sys.argv[1:_i] + sys.argv[_i + 1 + _named:]
+    _run = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sim", "run.py")
+    os.execv(sys.executable, [sys.executable, _run, *_scenario, *_rest])
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vision"))
 
@@ -59,6 +79,17 @@ g.add_argument("--switch-ratio", type=float, default=1.3,
                help="switch to another person only if their box is this many times bigger (nearer)")
 g.add_argument("--aim-x", type=float, default=0.0, help="crosshair shift left/right (-1..1), from spray tests")
 g.add_argument("--aim-y", type=float, default=0.0, help="crosshair shift up/down (-1..1), drawn only")
+g = ap.add_argument_group("following (--follow)")
+g.add_argument("--follow", action="store_true", help="also fly toward/away from the person, not just turn")
+g.add_argument("--follow-dist", type=float, default=4.0, help="metres to keep from the person (inside spray range)")
+g.add_argument("--follow-gain", type=float, default=1.0, help="m/s of speed per metre too far/close")
+g.add_argument("--max-speed", type=float, default=1.5, help="max forward speed m/s")
+g.add_argument("--max-back", type=float, default=0.7, help="max backing-off speed m/s")
+g.add_argument("--leash", type=float, default=15.0, help="never go further than this from where Offboard started, m")
+g.add_argument("--search-time", type=float, default=2.0,
+               help="after losing the person, keep turning the way they went for this long, s (0 = off)")
+g.add_argument("--hfov", type=float, default=54.0,
+               help="camera horizontal field of view, deg, for the distance guess (OV5647 54, Camera Module 3 Wide 102)")
 g = ap.add_argument_group("water")
 g.add_argument("--fire", action="store_true", help="allow the pump to fire at all")
 g.add_argument("--fake-pump", action="store_true", help="print instead of switching GPIO")
@@ -95,13 +126,17 @@ detector = PersonDetector(a.model) if a.detect == "person" else FaceDetector(tar
 cam = Camera(a.width, a.height, flip=a.flip, source=a.source)
 print(f"Camera: {cam.kind}", flush=True)
 rule = aim.FireRule(a.tolerance, a.lock_frames, a.min_height, a.cooldown, a.max_bursts)
+focal = aim.focal_px(a.width, a.hfov)
+if a.follow:
+    print(f"Follow: keep {a.follow_dist:.1f} m from the person, max {a.max_speed:.1f} m/s, "
+          f"leash {a.leash:.0f} m", flush=True)
 writer = None
 if a.port:
     mjpeg.start(a.port)
     print(f"Video: http://raspberrypi.local:{a.port}", flush=True)
 
 
-def draw(frame, tgt, err, yaw_deg, status, firing):
+def draw(frame, tgt, err, yaw_deg, status, firing, rng=None, fwd=0.0):
     H, W = frame.shape[:2]
     ax, ay = int(W / 2 * (1 + a.aim_x)), int(H / 2 * (1 + a.aim_y))
     tol = int(a.tolerance * W / 2)
@@ -115,7 +150,12 @@ def draw(frame, tgt, err, yaw_deg, status, firing):
         cv2.putText(frame, label, (int(x), max(15, int(y) - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
         cv2.line(frame, (ax, ay), (int(x + w / 2), ay), (0, 255, 255), 2)
     cv2.putText(frame, status, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
-    bottom = f"yaw {yaw_deg:+.0f} deg/s  offset {err:+.2f}" if tgt is not None else "no target -> hold"
+    bottom = f"yaw {yaw_deg:+.0f} deg/s  offset {err:+.2f}" if tgt is not None else \
+        f"lost: searching, yaw {yaw_deg:+.0f} deg/s" if yaw_deg else "no target -> hold"
+    if a.follow and rng is not None:
+        bottom += f"  ~{rng:.1f} m  fwd {fwd:+.1f} m/s"
+        if tgt[1] <= 2 or tgt[1] + tgt[3] >= H - 2:
+            bottom += "  (cut off: no closer)"
     cv2.putText(frame, bottom, (8, H - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
     if firing:
         cv2.putText(frame, "FIRE", (W - 90, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 3)
@@ -123,7 +163,10 @@ def draw(frame, tgt, err, yaw_deg, status, firing):
 
 # ---------------- Main loop ----------------
 print("Running. Ctrl+C to stop.", flush=True)
-hold = None            # (north, east, down) latched when Offboard starts
+hold = None            # (north, east, down) latched when Offboard starts; moves with --follow
+home = None            # where Offboard started (centre of the --follow leash)
+moving = False         # --follow: flying toward/away from the person right now
+last_seen, last_yaw = 0.0, 0.0   # --follow search: when the target was last seen, and the turn then
 tgt = None             # person being tracked (kept until someone is clearly nearer)
 frames, last_print, fps, t_prev = 0, 0.0, 0.0, time.time()
 try:
@@ -136,11 +179,20 @@ try:
         H, W = frame.shape[:2]
         tgt = aim.pick_target(detector.detect(frame), tgt, a.switch_ratio)
 
-        err, yaw_deg = None, 0.0
+        err, yaw_deg, rng, fwd, bearing = None, 0.0, None, 0.0, 0.0
         if tgt is not None:
             x, y, w, h = tgt[:4]
             err = aim.offset(x + w / 2, W, a.aim_x)
             yaw_deg = aim.yaw_rate_deg(err, a.yaw_gain, a.max_yaw, a.deadband)
+            if a.follow:
+                rng = aim.estimate_range(h, focal)
+                bearing = aim.bearing_rad(x + w / 2, W, focal)
+                clipped = y <= 2 or y + h >= H - 2      # head or feet cut off: range guess unreliable
+                fwd = aim.follow_speed(rng, err, a.follow_dist, a.follow_gain, a.max_speed, a.max_back,
+                                       clipped=clipped)
+                last_seen, last_yaw = t0, yaw_deg
+        elif a.follow and t0 - last_seen < a.search_time:
+            yaw_deg = last_yaw      # just lost them (walked past?): keep turning their way, don't move
 
         # --- supervisor: may the pump fire? ---
         if vehicle:
@@ -159,11 +211,24 @@ try:
             yaw_rad = math.radians(yaw_deg)
             if in_ctrl:
                 if hold is None and vehicle.has_position():
-                    hold = vehicle.position
+                    hold = home = vehicle.position
                     print(f"OFFBOARD: holding N {hold[0]:.1f} E {hold[1]:.1f} D {hold[2]:.1f}", flush=True)
             else:
-                hold = None
-            if hold is not None:
+                hold = home = None
+                moving = False
+            if hold is not None and fwd != 0.0 and vehicle.has_position() and vehicle.heading is not None:
+                # --follow: fly straight at the person (not just where the camera points, which
+                # lags while they walk), at the height Offboard started at
+                n, e, _ = vehicle.position
+                course = vehicle.heading + bearing
+                vn, ve = aim.leash(fwd * math.cos(course), fwd * math.sin(course),
+                                   n, e, home[0], home[1], a.leash)
+                vehicle.send_velocity_alt_and_yaw(vn, ve, hold[2], yaw_rad)
+                moving = True
+            elif hold is not None:
+                if moving and vehicle.has_position():   # stopped following: hold where it is now
+                    hold = (vehicle.position[0], vehicle.position[1], hold[2])
+                    moving = False
                 vehicle.send_hold_and_yaw(*hold, yaw_rad)
             elif vehicle.has_position():
                 vehicle.send_hold_and_yaw(*vehicle.position, 0.0)   # ready: hold here when switched
@@ -178,7 +243,7 @@ try:
         now = time.time()
         fps = 0.9 * fps + 0.1 / max(now - t_prev, 1e-3)
         t_prev = now
-        draw(frame, tgt, err or 0.0, yaw_deg, status, firing)
+        draw(frame, tgt, err or 0.0, yaw_deg, status, firing, rng, fwd)
         if a.port:
             mjpeg.publish(frame)
         if a.save:
@@ -187,7 +252,8 @@ try:
             writer.write(frame)
         if now - last_print > 0.5:
             who = tgt[5] if tgt is not None else "no target"
-            print(f"{fps:4.1f} fps  {status:<58} {who:<14} yaw {yaw_deg:+5.1f} deg/s", flush=True)
+            follow = f"  ~{rng:4.1f} m  fwd {fwd:+.1f} m/s" if rng is not None else ""
+            print(f"{fps:4.1f} fps  {status:<58} {who:<14} yaw {yaw_deg:+5.1f} deg/s{follow}", flush=True)
             last_print = now
 
         frames += 1

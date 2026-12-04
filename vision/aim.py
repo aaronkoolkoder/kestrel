@@ -1,7 +1,10 @@
 """Turret aiming math and the fire rule. Pure Python (no camera, drone or GPIO),
 so it can be unit-tested anywhere:  python3 -m unittest tests/test_aim.py
 """
+import math
 import time
+
+PERSON_HEIGHT_M = 1.7   # used to guess distance from box height
 
 
 def clamp(v, lo, hi):
@@ -20,6 +23,53 @@ def yaw_rate_deg(err, gain=40.0, max_rate=30.0, deadband=0.05):
     if abs(err) <= deadband:
         return 0.0
     return clamp(gain * err, -max_rate, max_rate)
+
+
+def focal_px(image_w, hfov_deg):
+    """Camera focal length in pixels, from the horizontal field of view (OV5647 ~54 deg)."""
+    return (image_w / 2) / math.tan(math.radians(hfov_deg) / 2)
+
+
+def bearing_rad(box_cx, image_w, focal):
+    """Angle from the camera's centre line to a point in the image, radians (+ = right)."""
+    return math.atan((box_cx - image_w / 2) / focal)
+
+
+def estimate_range(box_h_px, focal, person_h=PERSON_HEIGHT_M):
+    """Rough distance (m) to a standing person from their box height.
+    Off by ~20% for tall/short people; reads too far for someone sitting or crouching."""
+    return person_h * focal / max(box_h_px, 1.0)
+
+
+def follow_speed(range_m, err, want_m=4.0, gain=1.0, max_fwd=1.5, max_back=0.7,
+                 deadband_m=0.3, clipped=False):
+    """Follow mode: forward speed in m/s (negative = back off) to keep the person want_m away.
+      * no movement within +-deadband_m of want_m (no creeping back and forth)
+      * slows down the further off-centre the person is (turn to face them first),
+        stopping completely at +-0.5 offset, so it never flies off sideways
+      * clipped=True (box cut off by the top/bottom of the image): the range guess reads
+        too far, so never move closer, only back off or hold"""
+    d = range_m - want_m
+    if abs(d) <= deadband_m:
+        return 0.0
+    v = gain * (d - math.copysign(deadband_m, d))
+    if clipped:
+        v = min(v, 0.0)
+    v *= max(0.0, 1.0 - abs(err) / 0.5)
+    return clamp(v, -max_back, max_fwd)
+
+
+def leash(vn, ve, n, e, home_n, home_e, radius):
+    """Keep the drone within `radius` metres (horizontally) of home: at the edge, drop the
+    part of the velocity (north, east m/s) that points further out. Moving back in is fine."""
+    dn, de = n - home_n, e - home_e
+    r = math.hypot(dn, de)
+    if r < radius or r == 0.0:
+        return vn, ve
+    out = (vn * dn + ve * de) / r
+    if out <= 0.0:
+        return vn, ve
+    return vn - out * dn / r, ve - out * de / r
 
 
 def _area(b):

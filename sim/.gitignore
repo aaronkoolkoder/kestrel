@@ -1,0 +1,6 @@
+# built/downloaded by setup_mac.sh / setup_gazebo.sh
+px4/
+.venv/
+# Gazebo world + drone model written by gazebo.py at run time
+gz/
+logs/
