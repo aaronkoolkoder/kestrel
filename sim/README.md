@@ -49,7 +49,8 @@ python3 sim/run.py lead --follow --follow-dist 3 --max-speed 1   # any turret.py
 python3 sim/run.py walk --drawn              # quick flat world instead of Gazebo (nothing to install)
 python3 sim/run.py walk --hfov 102           # Camera Module 3 Wide (sim camera + turret's distance guess)
 python3 sim/run.py walk --spray-range 5      # how far the water reaches (default 7 m)
-python3 sim/run.py walk --alt 2.5            # hover height (default 3 m, 2 m with --follow)
+python3 sim/run.py walk --alt 2.5            # hover height (default 3 m, 2.5 m with --follow)
+python3 sim/run.py walk --tilt 5             # camera tilted down, deg (default 15; sim camera + turret.py)
 ```
 
 Logs go to `sim/logs/<scenario>-{px4,sim,turret,gazebo}.log`.
@@ -69,18 +70,21 @@ Logs go to `sim/logs/<scenario>-{px4,sim,turret,gazebo}.log`.
 
 ## Follow mode
 
-`turret.py --follow` flies toward or away from the person to keep them about 4 m away (`--follow-dist`), as well as turning to face them. It guesses distance from the height of the person's box. It flies straight at where the person is in the image, holds the height it had when Offboard started, and never goes more than 15 m (`--leash`) from where Offboard started. It won't move closer while the person's head or feet are cut off by the image edge, because the distance guess is too far then. That is why the sim hovers at 2 m when following: from 3 m, feet leave the camera's view at about 6.5 m.
+`turret.py --follow` mostly just turns. It flies only when the person is about to leave a 4–6 m comfort band, then glides back to about 5 m and stops: ramped speed (1 m/s²), early braking, no lurching. Each lurch tilts the drone and shakes the camera, which is what made the first version look jittery. It guesses distance from the height of the person's box, flies straight toward where they are, holds its height, and never goes more than 15 m (`--leash`) from where Offboard started. When feet leave the bottom of the image the box-height guess is useless, so it uses the drone's height and the camera tilt to know they're close, and eases back. The sim follows at 2.5 m with the camera tilted 15° down (the recommended mount).
+
+The summary's **Smoothness** line measures shakiness: yaw wobble (deg/s of turn-rate jitter), how often it started flying, and RMS acceleration. For comparison, the first follow version averaged ~1.4 m/s² RMS; this one 0.3–0.55.
 
 ## Aiming with prediction
 
 `turret.py` uses the person's momentum (`vision/aim.py`, `YawTracker` and `RangeTracker`), all cheap enough for a Pi:
 - **Feed-forward:** it measures how fast the person is moving around the drone and turns at that rate, so it doesn't trail someone walking (`--yaw-ff`, 0 = off).
 - **Lead:** it aims and fires where the person will be 0.2 s from now, the camera + YOLO + Pixhawk delay (`--lead`).
-- **Follow:** it measures whether the person walks toward or away from it and matches their speed instead of lagging behind.
+- **Follow:** it measures whether the person walks toward or away from it (using the Pixhawk's real velocity) and matches their speed, starting early when they're about to walk out of range.
+- **Smooth turning:** the turn rate changes at most 120 deg/s² and ignores box jitter under 2 deg/s.
 
 ## Gazebo (3D world)
 
-Gazebo is the default whenever it's installed. The drone is PX4's x500 flying in Gazebo's physics, carrying a camera set up like the OV5647 (54 deg, 640x480, tilted 5 deg down). `--drawn` swaps in a flat OpenCV-drawn world instead: quicker, nothing to install, but cartoonish.
+Gazebo is the default whenever it's installed. The drone is PX4's x500 flying in Gazebo's physics, carrying a camera set up like the OV5647 (54 deg, 640x480, tilted 15 deg down). `--drawn` swaps in a flat OpenCV-drawn world instead: quicker, nothing to install, but cartoonish.
 
 The first run downloads the tree and people models (internet needed once, then cached).
 

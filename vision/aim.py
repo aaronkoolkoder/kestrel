@@ -43,6 +43,16 @@ def box_cut_off(y, h, image_h, margin=0.03):
     return y <= m or y + h >= image_h - m
 
 
+def cut_off_range(alt_m, tilt_deg, image_h, focal, margin=0.03):
+    """Distance inside which a standing person's feet leave the bottom of the image: the camera is
+    alt_m above the ground, tilted down tilt_deg. Someone whose feet are cut off is closer than this
+    (their box-height distance guess reads too far then). None if it can't be worked out."""
+    if alt_m is None or alt_m < 0.5:
+        return None
+    down = math.radians(tilt_deg) + math.atan((image_h / 2 - margin * image_h) / focal)
+    return alt_m / math.tan(down) if down > 0.01 else None
+
+
 def estimate_range(box_h_px, focal, person_h=PERSON_HEIGHT_M):
     """Rough distance (m) to a standing person from their box height.
     Off by ~20% for tall/short people; reads too far for someone sitting or crouching."""
@@ -57,7 +67,8 @@ def follow_speed(range_m, err, want_m=4.0, gain=1.0, max_fwd=1.5, max_back=1.2,
         stopping completely at +-0.5 offset, so it never flies off sideways
       * clipped=True (box cut off by the top/bottom of the image): the range guess is useless (from
         above, the visible part of someone walking closer gets SHORTER as their feet leave the frame),
-        but it means they're close, so back away at max_back until the whole person is in view again
+        but it means they're close, so back away at max_back until the whole person is in view again.
+        (turret.py uses FollowController, which eases back more gently; this is the simple version.)
       * person_speed (from RangeTracker): match a person walking away/toward us instead of trailing"""
     d = range_m - want_m
     v = 0.0 if abs(d) <= deadband_m else gain * (d - math.copysign(deadband_m, d))
@@ -68,6 +79,70 @@ def follow_speed(range_m, err, want_m=4.0, gain=1.0, max_fwd=1.5, max_back=1.2,
         return 0.0
     v *= max(0.0, 1.0 - abs(err) / 0.5)
     return clamp(v, -max_back, max_fwd)
+
+
+class FollowController:
+    """Follow mode that mostly just turns: it only flies when it has to.
+
+    While the person is inside the comfort band (want_m +- band_m, e.g. 4-6 m: in spray range)
+    it holds its spot and only turns. It starts flying when they are about to leave the band
+    (`lookahead` s ahead at their walking speed) or come so close
+    their box is cut off), flies until they're back near want_m and walking speed is matched,
+    then stops again. Speed changes are ramped (accel m/s^2), so it never lurches: every lurch
+    tilts the drone, which shakes the camera and the aim. It also brakes early: never faster
+    than it can stop from (at `accel`) by the time it reaches want_m, so it glides in, no overshoot.
+    A box cut off by the image edge only counts after `cut_off_s` seconds in a row (ignores a
+    single-frame glitch).
+    update() returns forward speed in m/s (negative = backing off)."""
+
+    def __init__(self, want_m=5.0, band_m=1.0, gain=1.0, max_fwd=1.5, max_back=1.2, accel=1.0, lookahead=1.0,
+                 smooth=0.2, cut_off_s=0.2, clock=time.monotonic):
+        self.cut_off_s, self.cut_since, self.lookahead = cut_off_s, None, lookahead
+        self.want, self.band, self.gain = want_m, band_m, gain
+        self.max_fwd, self.max_back, self.accel, self.smooth, self.clock = max_fwd, max_back, accel, smooth, clock
+        self.moving = False
+        self.v = 0.0
+        self.range = None
+        self.t_prev = None
+
+    def update(self, range_m, err=0.0, clipped=False, person_speed=0.0):
+        """range_m: distance guess, or None if the person is lost (then it slows to a stop, quicker)."""
+        now = self.clock()
+        dt = 0.1 if self.t_prev is None else clamp(now - self.t_prev, 0.0, 0.5)
+        self.t_prev = now
+        if range_m is None:
+            self.range, self.moving = None, False
+            return self._ramp(0.0, dt, 3 * self.accel)
+        k = dt / (self.smooth + dt) if self.range is not None else 1.0
+        self.range = range_m if self.range is None else self.range + k * (range_m - self.range)
+        r = self.range
+        if clipped:
+            self.cut_since = now if self.cut_since is None else self.cut_since
+            clipped = now - self.cut_since >= self.cut_off_s
+        else:
+            self.cut_since = None
+        ahead = r + person_speed * self.lookahead      # where they'll be in a moment: start early, not late
+        if not self.moving and (clipped or abs(ahead - self.want) > self.band):
+            self.moving = True
+        if self.moving and not clipped and abs(r - self.want) < 0.4 and abs(person_speed) < 0.3:
+            self.moving = False
+        target = 0.0
+        if self.moving:
+            d = r - self.want
+            closing = min(self.gain * abs(d), math.sqrt(2 * 0.8 * self.accel * abs(d)))   # brake in time
+            target = person_speed + math.copysign(closing, d)
+            target *= max(0.0, 1.0 - abs(err) / 0.5)           # turn to face them first
+            if clipped:      # feet out of view: they're close; ease back (faster if they walk at us)
+                target = min(target, -0.5 + min(person_speed, 0.0))
+            target = clamp(target, -self.max_back, self.max_fwd)
+        return self._ramp(target, dt, self.accel)
+
+    def _ramp(self, target, dt, accel):
+        step = accel * dt
+        self.v += clamp(target - self.v, -step, step)
+        if abs(self.v) < 0.03 and target == 0.0:
+            self.v = 0.0
+        return self.v
 
 
 def leash(vn, ve, n, e, home_n, home_e, radius):
@@ -100,11 +175,13 @@ class YawTracker:
       ff        how much of the measured rate to use (0 = plain P controller, no prediction)
       smooth    seconds of smoothing on the measured rate (YOLO boxes jitter)
       hfov_deg  camera horizontal field of view (to turn degrees into image offset)
+      max_accel deg/s^2: how fast the turn rate may change (no twitching from box jitter)
     Needs the drone's heading; without one (dry run) it is the plain P controller.
     Starts over when the target is lost or jumps (a different person)."""
 
     def __init__(self, gain=40.0, max_rate=30.0, deadband=0.05, ff=1.0, smooth=0.3, lead=0.2,
-                 hfov_deg=54.0, jump_deg=15.0, clock=time.monotonic):
+                 hfov_deg=54.0, jump_deg=15.0, max_accel=120.0, clock=time.monotonic):
+        self.max_accel = max_accel
         self.gain, self.max_rate, self.deadband = gain, max_rate, deadband
         self.ff, self.smooth, self.lead, self.jump_deg, self.clock = ff, smooth, lead, jump_deg, clock
         self.deg_to_err = 1.0 / (hfov_deg / 2)   # ~offset per degree (exact at the centre would be tan-based)
@@ -131,13 +208,15 @@ class YawTracker:
             self.rate += k * (_wrap_deg(world - self.prev) / dt - self.rate)
             self.n += 1
         self.prev, self.t_prev = world, now
-        ff = self.ff * self.rate if self.n >= 2 else 0.0
+        ff = self.ff * self.rate if self.n >= 2 and abs(self.rate) > 2.0 else 0.0   # < 2 deg/s: box jitter
         # predict the offset `lead` s ahead: the person drifts across the image at their rate minus
         # our own turn rate (what we commanded last frame)
         if self.n >= 2:
             self.predicted_err = err + (self.ff * self.rate - self.out) * self.lead * self.deg_to_err
         p = yaw_rate_deg(self.predicted_err, self.gain, self.max_rate, self.deadband)
-        self.out = clamp(p + ff, -self.max_rate, self.max_rate)
+        want = clamp(p + ff, -self.max_rate, self.max_rate)
+        step = self.max_accel * clamp(dt, 0.0, 0.2) if self.n >= 1 else abs(want - self.out)
+        self.out += clamp(want - self.out, -step, step)
         return self.out
 
 

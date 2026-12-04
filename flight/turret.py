@@ -7,15 +7,17 @@ SAFETY DESIGN
   * The pilot takes off in Position mode, then flips the RC mode switch to OFFBOARD.
     Only then does PX4 obey: it holds the spot where Offboard started and only turns (yaw).
     Flip back to Position (or move the sticks) to take control back instantly.
-  * --follow: also flies forward/back (default max 1.5 m/s forward, 1.2 m/s back) to keep the
-    person about --follow-dist metres (default 4) away. Holds the height it had when Offboard
-    started, only moves once roughly facing the person, and never goes more than --leash metres
+  * --follow: mostly just turns. It only flies (forward or back, speed ramped gently) when the
+    person is about to leave the comfort band --follow-dist +- --follow-band (default 5 +- 1 m,
+    i.e. 4-6 m), then stops again once they're back near --follow-dist. Holds the height it had when
+    Offboard started, only moves once roughly facing the person, and never goes more than --leash metres
     (default 15) from where Offboard started. Distance is guessed from box height, so someone
     sitting or crouching looks further away than they are: keep --follow-dist generous.
     While the person's head or feet are cut off by the image edge it backs away at --max-back
     (they're close, and the distance guess is useless then) until the whole person is in view,
-    so it settles where they just fit. Hover low (~2 m) or tilt the camera down: from 3 m up,
-    feet leave a 5-deg-tilted OV5647's view at ~6.5 m and it would hang back that far. Backing up is blind (the camera faces forward):
+    so it settles where they just fit. Mount the camera tilted ~15 deg down (--tilt) and hover
+    ~2.5 m: feet then stay in view down to ~3.6 m. With only 5 deg of tilt at 3 m, feet leave
+    the view at ~6.5 m and the distance guess gets unreliable well before that. Backing up is blind (the camera faces forward):
     keep the space behind the drone clear.
   * No person in view -> hold still, no turning. With --follow: stop where it is, but keep
     turning the way they went for up to --search-time s (default 2) to find them again after
@@ -89,7 +91,10 @@ g.add_argument("--aim-x", type=float, default=0.0, help="crosshair shift left/ri
 g.add_argument("--aim-y", type=float, default=0.0, help="crosshair shift up/down (-1..1), drawn only")
 g = ap.add_argument_group("following (--follow)")
 g.add_argument("--follow", action="store_true", help="also fly toward/away from the person, not just turn")
-g.add_argument("--follow-dist", type=float, default=4.0, help="metres to keep from the person (inside spray range)")
+g.add_argument("--follow-dist", type=float, default=5.0, help="metres to settle at from the person (inside spray range)")
+g.add_argument("--follow-band", type=float, default=1.0,
+               help="only fly when the person is further than this from --follow-dist (else just turn), m")
+g.add_argument("--accel", type=float, default=1.0, help="max change of follow speed, m/s per second (smoothness)")
 g.add_argument("--follow-gain", type=float, default=1.0, help="m/s of speed per metre too far/close")
 g.add_argument("--max-speed", type=float, default=1.5, help="max forward speed m/s")
 g.add_argument("--max-back", type=float, default=1.2,
@@ -97,6 +102,9 @@ g.add_argument("--max-back", type=float, default=1.2,
 g.add_argument("--leash", type=float, default=15.0, help="never go further than this from where Offboard started, m")
 g.add_argument("--search-time", type=float, default=2.0,
                help="after losing the person, keep turning the way they went for this long, s (0 = off)")
+g.add_argument("--tilt", type=float, default=15.0,
+               help="camera tilted down this many deg (mount it ~15 deg down for --follow); used with the "
+                    "drone's height to tell where feet leave the image")
 g.add_argument("--hfov", type=float, default=54.0,
                help="camera horizontal field of view, deg, for the distance guess (OV5647 54, Camera Module 3 Wide 102)")
 g = ap.add_argument_group("water")
@@ -138,6 +146,8 @@ rule = aim.FireRule(a.tolerance, a.lock_frames, a.min_height, a.cooldown, a.max_
 focal = aim.focal_px(a.width, a.hfov)
 tracker = aim.YawTracker(a.yaw_gain, a.max_yaw, a.deadband, a.yaw_ff, lead=a.lead, hfov_deg=a.hfov)
 walker = aim.RangeTracker()     # --follow: is the person walking toward/away from us, and how fast
+follower = aim.FollowController(a.follow_dist, a.follow_band, a.follow_gain, a.max_speed, a.max_back, a.accel)
+course = 0.0                    # --follow: direction it's flying (radians from north)
 if a.follow:
     print(f"Follow: keep {a.follow_dist:.1f} m from the person, max {a.max_speed:.1f} m/s, "
           f"leash {a.leash:.0f} m", flush=True)
@@ -200,17 +210,25 @@ try:
             if a.follow:
                 rng = aim.estimate_range(h, focal)
                 clipped = aim.box_cut_off(y, h, H)      # head or feet cut off: range guess unreliable
+                if clipped and vehicle and vehicle.has_position():
+                    # feet out of view: they're closer than where feet leave the image, whatever the box says
+                    r_cut = aim.cut_off_range(-vehicle.position[2], a.tilt, H, focal)
+                    rng = min(rng, r_cut) if r_cut else rng
                 # how fast the drone is really flying toward them (Pixhawk's velocity, not what we asked for:
                 # the leash or acceleration can make those differ)
                 own = 0.0
                 if vehicle and vehicle.heading is not None:
                     c = vehicle.heading + bearing
                     own = vehicle.velocity[0] * math.cos(c) + vehicle.velocity[1] * math.sin(c)
-                person_speed = 0.0 if clipped else walker.update(rng, own)
-                fwd = aim.follow_speed(rng, err, a.follow_dist, a.follow_gain, a.max_speed, a.max_back,
-                                       clipped=clipped, person_speed=person_speed)
+                # box cut off: distance guess unusable, keep the last walking speed if they were coming at us
+                person_speed = min(walker.speed, 0.0) if clipped else walker.update(rng, own)
+                fwd = follower.update(rng, err, clipped, person_speed)
+                if vehicle and vehicle.heading is not None:
+                    course = vehicle.heading + bearing     # straight at them, not just where the camera points
                 last_seen, last_yaw = t0, yaw_deg
-        elif a.follow and t0 - last_seen < a.search_time:
+        elif a.follow:
+            fwd = follower.update(None)                      # lost them: slow to a stop (no lurch)
+        if tgt is None and a.follow and t0 - last_seen < a.search_time:
             # just lost them (walked past?): keep turning their way, at least 20 deg/s, don't move
             yaw_deg = math.copysign(min(max(abs(last_yaw), 20.0), a.max_yaw), last_yaw) if last_yaw else 0.0
 
@@ -238,10 +256,8 @@ try:
                 hold = home = None
                 moving = False
             if hold is not None and fwd != 0.0 and vehicle.has_position() and vehicle.heading is not None:
-                # --follow: fly straight at the person (not just where the camera points, which
-                # lags while they walk), at the height Offboard started at
+                # --follow: fly toward the person, at the height Offboard started at
                 n, e, _ = vehicle.position
-                course = vehicle.heading + bearing
                 vn, ve = aim.leash(fwd * math.cos(course), fwd * math.sin(course),
                                    n, e, home[0], home[1], a.leash)
                 vehicle.send_velocity_alt_and_yaw(vn, ve, hold[2], yaw_rad)
@@ -273,7 +289,9 @@ try:
             writer.write(frame)
         if now - last_print > 0.5:
             who = tgt[5] if tgt is not None else "no target"
-            follow = f"  ~{rng:4.1f} m  fwd {fwd:+.1f} m/s" if rng is not None else ""
+            follow = f"  ~{rng:4.1f} m  fwd {fwd:+.1f} m/s  them {walker.speed:+.1f} m/s" if rng is not None else ""
+            if rng is not None and aim.box_cut_off(tgt[1], tgt[3], H):
+                follow += f"  cut off (box y {tgt[1]:.0f}-{tgt[1] + tgt[3]:.0f} of {H})"
             print(f"{fps:4.1f} fps  {status:<58} {who:<14} yaw {yaw_deg:+5.1f} deg/s{follow}", flush=True)
             last_print = now
 

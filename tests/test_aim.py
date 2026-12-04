@@ -73,6 +73,13 @@ class TestFollow(unittest.TestCase):
         self.assertTrue(aim.box_cut_off(3, 200, 480))       # head at the top
         self.assertFalse(aim.box_cut_off(100, 200, 480))
 
+    def test_cut_off_range(self):
+        f = aim.focal_px(640, 54.0)
+        r = aim.cut_off_range(2.0, 5.0, 480, f)
+        self.assertAlmostEqual(r, 4.36, delta=0.05)          # 2 m up, 5 deg tilt: feet leave at ~4.4 m
+        self.assertGreater(aim.cut_off_range(3.0, 5.0, 480, f), r)
+        self.assertIsNone(aim.cut_off_range(None, 5.0, 480, f))
+
     def test_holds_near_wanted_distance(self):
         self.assertEqual(aim.follow_speed(4.25, 0.0, want_m=4.0), 0.0)
         self.assertEqual(aim.follow_speed(3.75, 0.0, want_m=4.0), 0.0)
@@ -141,6 +148,52 @@ class TestYawTracker(unittest.TestCase):
     def test_limit(self):
         out = [self.step(0.0, 10.0 * i, 0.0) for i in range(30)]
         self.assertLessEqual(max(out), 30.0)
+
+
+class TestFollowController(unittest.TestCase):
+    def setUp(self):
+        self.clk = FakeClock()
+        self.fc = aim.FollowController(want_m=4.5, band_m=1.5, accel=0.7, clock=self.clk)
+
+    def test_starts_early_for_walker(self):
+        fc = aim.FollowController(want_m=5.0, band_m=1.0, clock=self.clk)
+        self.clk.t += 0.1
+        self.assertEqual(fc.update(5.8), 0.0)                               # inside band, still
+        self.clk.t += 0.1
+        self.assertGreater(fc.update(5.8, person_speed=1.0), 0.0)           # walking off: go now
+
+    def run_for(self, seconds, range_m, **kw):
+        out = []
+        for _ in range(int(seconds * 10)):
+            self.clk.t += 0.1
+            out.append(self.fc.update(range_m, **kw))
+        return out
+
+    def test_inside_band_only_turns(self):
+        self.assertEqual(max(abs(v) for v in self.run_for(3, 5.5)), 0.0)    # 5.5 m: inside 3-6 m
+
+    def test_outside_band_flies_with_ramp(self):
+        out = self.run_for(3, 8.0)
+        self.assertGreater(out[-1], 1.0)
+        steps = [b - a for a, b in zip(out, out[1:])]
+        self.assertLessEqual(max(steps), 0.07 + 1e-9)                       # 0.7 m/s^2 at 10 Hz
+
+    def test_stops_back_near_follow_dist(self):
+        self.run_for(3, 8.0)
+        out = self.run_for(6, 4.5)
+        self.assertEqual(out[-1], 0.0)
+        self.assertFalse(self.fc.moving)
+
+    def test_cut_off_backs_away(self):
+        out = self.run_for(3, 5.0, clipped=True)
+        self.assertAlmostEqual(out[-1], -0.5, delta=0.05)                    # eases back
+        out = self.run_for(3, 5.0, clipped=True, person_speed=-1.0)
+        self.assertLess(out[-1], -1.1)                                       # faster if they walk at us
+
+    def test_lost_slows_to_stop(self):
+        self.run_for(3, 8.0)
+        out = self.run_for(2, None)
+        self.assertEqual(out[-1], 0.0)
 
 
 class TestFireRule(unittest.TestCase):

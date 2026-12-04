@@ -61,7 +61,8 @@ ap.add_argument("--no-window", action="store_true", help="no desktop window (the
 ap.add_argument("--timeout", type=float, default=150, help="give up if OFFBOARD isn't reached in this many s")
 ap.add_argument("--hfov", type=float, help="camera field of view, deg (sim camera and turret.py's distance guess)")
 ap.add_argument("--spray-range", type=float, help="metres the water reaches in the sim (default 7)")
-ap.add_argument("--alt", type=float, help="hover height in the sim, m (default 3, or 2 with --follow)")
+ap.add_argument("--alt", type=float, help="hover height in the sim, m (default 3, or 2.5 with --follow)")
+ap.add_argument("--tilt", type=float, help="camera tilted down, deg (default 15): sim camera and turret.py")
 a, turret_args = ap.parse_known_args()
 follow = "--follow" in turret_args
 if not a.drawn:
@@ -72,7 +73,7 @@ if not a.drawn:
     else:
         print("Gazebo isn't installed (sim/setup_gazebo.sh), so using the flat drawn world.", flush=True)
 if follow and a.alt is None:
-    a.alt = 2.0     # lower, so people's feet stay in view up close (see turret.py --follow)
+    a.alt = 2.5     # lower, so people's feet stay in view up close (see turret.py --follow)
 
 
 def stop_px4():
@@ -108,7 +109,7 @@ def run_one(scen):
             if not shutil.which("gz"):
                 sys.exit("Gazebo isn't installed. Run once:  sim/setup_gazebo.sh")
             stop_gz()
-            extra = ["--hfov", str(a.hfov)] if a.hfov else []
+            extra = (["--hfov", str(a.hfov)] if a.hfov else []) + (["--tilt", str(a.tilt)] if a.tilt else [])
             env = dict(os.environ, GZ_GUI="1" if a.gz_gui else "0")
             procs.append(subprocess.Popen([os.path.join(SIM, "gazebo.sh"), scen, *extra], env=env,
                                           stdout=log("gazebo"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL))
@@ -127,8 +128,9 @@ def run_one(scen):
         procs.append(subprocess.Popen([os.path.join(SIM, "px4.sh"), "-d"], env=env,
                                       stdout=log("px4"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL))
         t_args = list(turret_args)
-        if a.hfov and "--hfov" not in t_args:
-            t_args += ["--hfov", str(a.hfov)]
+        for opt in ("hfov", "tilt"):
+            if getattr(a, opt) and "--" + opt not in t_args:
+                t_args += ["--" + opt, str(getattr(a, opt))]
         procs.append(subprocess.Popen([VENV_PY, os.path.join(SIM, "turret_sim.py"), *t_args], cwd=SIM,
                                       stdout=log("turret"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL))
 
@@ -136,7 +138,7 @@ def run_one(scen):
         s_args += [] if a.no_window else ["--window"]
         s_args += ["--gazebo"] if a.gazebo else []
         s_args += ["--follow"] if follow else []
-        for opt in ("hfov", "spray_range", "alt"):
+        for opt in ("hfov", "tilt", "spray_range", "alt"):
             if getattr(a, opt) is not None:
                 s_args += ["--" + opt.replace("_", "-"), str(getattr(a, opt))]
         sim = subprocess.Popen([VENV_PY, os.path.join(SIM, "simulator.py"), *s_args], cwd=SIM,

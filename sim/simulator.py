@@ -30,7 +30,7 @@ ap.add_argument("--scenario", default="walk", choices=list(SCENARIOS),
                 help="; ".join(f"{k}: {v}" for k, v in SCENARIOS.items()))
 ap.add_argument("--people-dir", help="folder of PNG cutout photos (transparent background) to use as people")
 ap.add_argument("--hfov", type=float, default=54.0, help="camera horizontal field of view, deg (OV5647 ~54, Cam 3 Wide ~102 at 4:3)")
-ap.add_argument("--tilt", type=float, default=5.0, help="camera tilted down, deg")
+ap.add_argument("--tilt", type=float, default=15.0, help="camera tilted down, deg (Kestrel's recommended mount: 15)")
 ap.add_argument("--width", type=int, default=640)
 ap.add_argument("--height", type=int, default=480)
 ap.add_argument("--fps", type=float, default=15.0)
@@ -77,7 +77,7 @@ log(f"Viewer: http://localhost:{a.port}    camera feed for turret: http://localh
 log(f"Waiting for PX4 on udp {a.px4_port} (start it with sim/px4.sh)")
 
 T0 = time.time()
-state = {"offboard_since": None, "scenario_t0": None, "errs": [], "dists": [], "bursts": [], "trail": {p.name: [] for p in people},
+state = {"offboard_since": None, "scenario_t0": None, "errs": [], "dists": [], "poses": [], "bursts": [], "trail": {p.name: [] for p in people},
          "spray_until": 0.0, "last_report": 0.0}
 lock = threading.Lock()
 
@@ -178,9 +178,40 @@ def window_frame(frame, mjpg_map, lines):
     return np.vstack([top, strip])
 
 
+def smoothness(poses):
+    """How shaky the flight was, from the drone's pose each frame:
+      wobble   yaw jitter: RMS of the turn rate minus its 1 s average, deg/s (0 = perfectly smooth turning)
+      starts   times it started flying (speed rose past 0.3 m/s)
+      accel    RMS horizontal acceleration, m/s^2"""
+    if len(poses) < 30:
+        return None
+    rates, speeds = [], []
+    for (ta, na, ea, ya), (tb, nb, eb, yb) in zip(poses, poses[1:]):
+        dt = max(tb - ta, 1e-3)
+        rates.append(math.degrees((yb - ya + math.pi) % (2 * math.pi) - math.pi) / dt)
+        speeds.append((tb, (nb - na) / dt, (eb - ea) / dt))
+    k = max(1, int(a.fps / 2))
+    wob = [rates[i] - sum(rates[i - k:i + k + 1]) / (2 * k + 1) for i in range(k, len(rates) - k)]
+    wobble = math.sqrt(sum(w * w for w in wob) / len(wob))
+    # velocity from 0.4 s apart (pose noise), then acceleration
+    m = max(1, int(a.fps * 0.4))
+    vel = [(speeds[i][0], sum(v[1] for v in speeds[i - m:i]) / m, sum(v[2] for v in speeds[i - m:i]) / m)
+           for i in range(m, len(speeds), m)]
+    acc = [math.hypot(b[1] - c[1], b[2] - c[2]) / max(b[0] - c[0], 1e-3) for c, b in zip(vel, vel[1:])]
+    accel = math.sqrt(sum(x * x for x in acc) / len(acc)) if acc else 0.0
+    starts, moving = 0, False
+    for _, vn, ve in vel:
+        sp = math.hypot(vn, ve)
+        if not moving and sp > 0.3:
+            starts, moving = starts + 1, True
+        elif moving and sp < 0.15:
+            moving = False
+    return wobble, starts, accel
+
+
 def summary():
     with lock:
-        errs, bursts, dists = list(state["errs"]), list(state["bursts"]), list(state["dists"])
+        errs, bursts, dists, poses = list(state["errs"]), list(state["bursts"]), list(state["dists"]), list(state["poses"])
     if not errs:
         return "No OFFBOARD tracking data yet.", False
     within = 100.0 * sum(e <= 5.0 for e in errs) / len(errs)
@@ -194,6 +225,9 @@ def summary():
         ok = ok and in_range >= a.range_pct
         txt += (f"Following: {sum(dists) / len(dists):.1f} m from the person on average (closest {min(dists):.1f} m), "
                 f"within spray range ({a.spray_range:.0f} m) {in_range:.0f}% of the time (pass >= {a.range_pct:.0f}%).\n")
+    sm = smoothness(poses)
+    if sm:
+        txt += f"Smoothness: yaw wobble {sm[0]:.1f} deg/s, {sm[1]} stop-starts, acceleration {sm[2]:.2f} m/s^2 RMS.\n"
     txt += (f"Bursts: {len(bursts)} fired, {hits} hit.\n"
             f"RESULT: {'PASS' if ok else 'FAIL'}")
     return txt, ok
@@ -258,6 +292,7 @@ try:
             with lock:
                 state["errs"].append(abs(target["offset_deg"]))
                 state["dists"].append(target["dist"])
+                state["poses"].append((t0, cam[0], cam[1], cam[3]))
 
         ok1, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
         spraying = time.time() < state["spray_until"]

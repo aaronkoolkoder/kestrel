@@ -55,7 +55,7 @@ def ned_to_gz(n, e):
     return e, n
 
 
-def write_world(path, people, hfov_deg=54.0, width=640, height=480, fps=15.0, tilt_deg=5.0,
+def write_world(path, people, hfov_deg=54.0, width=640, height=480, fps=15.0, tilt_deg=15.0,
                 home=(43.4723, -80.5449, 330.0), seed=3):
     rnd = random.Random(seed)
     trees = []
@@ -266,7 +266,7 @@ if __name__ == "__main__":
     ap.add_argument("--scenario", default="walk", choices=list(SCENARIOS))
     ap.add_argument("--out", required=True)
     ap.add_argument("--hfov", type=float, default=54.0)
-    ap.add_argument("--tilt", type=float, default=5.0)
+    ap.add_argument("--tilt", type=float, default=15.0)
     ap.add_argument("--width", type=int, default=640)
     ap.add_argument("--height", type=int, default=480)
     ap.add_argument("--fps", type=float, default=15.0)
