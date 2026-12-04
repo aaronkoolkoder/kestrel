@@ -38,6 +38,7 @@ import aim
 import faces
 import mjpeg
 from camera import Camera, CameraStalled
+from detectors import FaceFinder
 from vehicle import Vehicle
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -63,6 +64,8 @@ ap.add_argument("--rate", type=float, default=15.0,
 ap.add_argument("--use-vertical", action="store_true", help="also climb/descend to center the face")
 ap.add_argument("--max-vz", type=float, default=0.3)
 ap.add_argument("--thresh", type=float, default=0.6, help="face detector confidence")
+ap.add_argument("--no-window", action="store_true",
+                help="don't use the full-resolution close-up window on the followed face (halves the range)")
 a = ap.parse_args()
 if not 1 <= a.rate <= 30:
     raise SystemExit("--rate must be 1-30 frames per second.")
@@ -72,7 +75,6 @@ if a.distance < 1.0:
     raise SystemExit("--distance under 1 m is too close to a person.")
 
 W, H, DW, DH = 640, 480, 320, 240
-SX, SY = W / DW, H / DH
 RATE_HZ = a.rate
 CAMERA_DELAY = 0.05                  # s: a frame is about this old when read() returns it
 COAST = 0.3                          # s: keep the last forward speed through a missed detection
@@ -90,7 +92,7 @@ vehicle = None if a.dry_run else Vehicle(a.device, a.baud)
 # ---------------- Vision ----------------
 detector, recognizer = faces.load_models()
 detector.setScoreThreshold(a.thresh)
-detector.setInputSize((DW, DH))
+finder = FaceFinder(detector, (DW, DH), window=not a.no_window)
 db = faces.load_db()
 if a.target and a.target not in db:
     raise SystemExit(f"'{a.target}' is not enrolled. Enrolled: {', '.join(db) or 'nobody'}")
@@ -107,8 +109,6 @@ def pick_target(frame, dets):
     best, best_label, best_key = None, None, -1
     for d in dets:
         box = d.copy()
-        box[0:14:2] *= SX
-        box[1:14:2] *= SY
         label, color = f"face {d[-1]:.2f}", (255, 200, 0)
         key = box[2] * box[3]  # area
         if db:
@@ -144,8 +144,8 @@ try:
             break
         t_frame = time.time() - CAMERA_DELAY
         heading_at_frame = vehicle.heading_deg(t_frame) if vehicle else 0.0
-        _, dets = detector.detect(cv2.resize(frame, (DW, DH)))
-        box, label = pick_target(frame, [] if dets is None else dets)
+        box, label = pick_target(frame, finder.find(frame))   # frame pixels
+        finder.focus(box)                                       # look closer at this face next frame
 
         vx = vz = 0.0
         bearing = None

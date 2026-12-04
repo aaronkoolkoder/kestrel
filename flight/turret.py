@@ -52,6 +52,8 @@ g.add_argument("--model", help="YOLO model (default: yolo11n_ncnn_model/ if pres
 g.add_argument("--target", help="face mode only: aim only at this enrolled person")
 g.add_argument("--source", help="video file or USB camera index instead of the Pi camera")
 g.add_argument("--flip", action="store_true", help="camera mounted upside down")
+g.add_argument("--no-window", action="store_true",
+               help="face mode: don't use the full-resolution close-up window on a tracked face (halves the range)")
 g.add_argument("--width", type=int, default=640)
 g.add_argument("--height", type=int, default=480, help="use 360 with Camera Module 3 Wide to keep the full 120 deg")
 g.add_argument("--port", type=int, default=8000, help="video page port (0 = off)")
@@ -110,7 +112,7 @@ if a.fire:
     from pump import Pump
     pump = Pump(a.pin, fake=a.fake_pump, log=lambda s: print(time.strftime("%H:%M:%S"), s, flush=True))
 
-detector = PersonDetector(a.model) if a.detect == "person" else FaceDetector(target=a.target)
+detector = PersonDetector(a.model) if a.detect == "person" else FaceDetector(target=a.target, window=not a.no_window)
 cam = Camera(a.width, a.height, flip=a.flip, source=a.source)
 print(f"Camera: {cam.kind}", flush=True)
 rule = aim.FireRule(a.tolerance, a.lock_frames, a.min_height, a.cooldown, a.max_bursts)
@@ -164,6 +166,8 @@ try:
         heading_at_frame = vehicle.heading_deg(t_frame) if vehicle else 0.0
         H, W = frame.shape[:2]
         tgt = aim.pick_target(detector.detect(frame), tgt, a.switch_ratio)
+        if hasattr(detector, "focus"):
+            detector.focus(tgt)        # look closer at this face next frame
 
         err = None
         if tgt is not None:

@@ -18,10 +18,10 @@ from scenarios import SCENARIOS, STALL_AT  # noqa: E402
 
 OUT = os.path.join(HERE, "out")
 TOL = 0.05
-TAGS = ("old", "p45", "new")
+TAGS = ("old", "p45", "nowin", "new")
 LABEL = {"old": "old: image steering, 30 deg/s", "p45": "image steering, 45 deg/s",
-         "g15": "heading tracker, gain 1.5", "new": "new: heading tracker, 45 deg/s"}
-COLOR = {"old": "tab:orange", "p45": "tab:green", "g15": "tab:purple", "new": "tab:blue"}
+         "nowin": "heading tracker, no close-up window", "new": "new: heading tracker + close-up window"}
+COLOR = {"old": "tab:orange", "p45": "tab:green", "nowin": "tab:purple", "new": "tab:blue"}
 
 
 def load(path):
@@ -93,9 +93,25 @@ def analyse(name, tag, base):
         res["dist_end"] = d[-1]
     if name == "turret_side_step":
         res["settle"] = settle_times(run)
+    res["range"] = tracked_range(run)
+    dd = [r["dist"] for r in run if num(r["dist"])]
+    if dd:
+        res.setdefault("dist_max", max(dd))
     if name in STALL_AT:
         res.update(stall_stats(name, px, run))
     return res
+
+
+def tracked_range(run, gap=1.0):
+    """Distance to the face when it was last seen before the first loss longer than `gap` s
+    (None if it never lost it)."""
+    last = None
+    for r in run:
+        if r["detected"] == 1:
+            last = r
+        elif last is not None and r["ts"] - last["ts"] > gap:
+            return last["dist"]
+    return None
 
 
 def settle_times(run):
@@ -175,6 +191,16 @@ def main():
                 continue
             lines.append(f"  {name:<22} {tag:<4} {r['seen_pct']:5.0f}  {fmt(r.get('mean_err_deg'), '{:12.1f}')}"
                          f"  {r['dist_mean']:9.2f}  {r['dist_max']:8.2f}  {r['dist_end']:8.2f}  {fmt(r.get('max_yawspeed'), '{:7.0f}')}")
+    lines.append("")
+    lines.append("RANGE: distance when the face was last seen before losing it for > 1 s ('kept' = never lost)")
+    for name in ("turret_walk_away", "follow_jog_away", "follow_brisk_walk", "follow_walk_away"):
+        for tag in TAGS:
+            r = by.get((name, tag))
+            if r and "seen_pct" in r:
+                rg = r.get("range")
+                lines.append(f"  {name:<22} {tag:<6} seen {r['seen_pct']:3.0f}%  "
+                             + (f"lost at {rg:.1f} m" if rg else "kept it the whole run")
+                             + (f"; max distance {r['dist_max']:.1f} m" if "dist_max" in r else ""))
     lines.append("")
     lines.append("CAMERA STALL")
     for name, tag in ((n, t) for n in STALL_AT for t in ("p45", "new")):

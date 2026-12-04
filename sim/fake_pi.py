@@ -5,8 +5,9 @@ camera and face detector replaced by a model:
   * Virtual OV5647: 640x480, 53.5 x 41.4 deg field of view, 30 fps, frames ~60 ms old.
     It projects a simulated person's face into the image using the drone's REAL attitude
     and position from PX4 (so the drone's own turning, tilting and drifting show up).
-  * Virtual YuNet: sees the face if it's in frame and at least 20 px wide (about 5 m),
-    +-1.5 px jitter, misses 3% of frames, takes 48 ms like on the Pi 4.
+  * Virtual YuNet: finds the drawn face in whatever image it is given (shrunk frame or
+    close-up window) if it's at least 10 px wide there, +-0.75 px jitter, misses 3%,
+    takes 48 ms like on the Pi 4. The real detectors.FaceFinder / FaceDetector run on top.
   * Camera stall (optional): from --stall-at s, read() blocks for 3 s then raises
     CameraStalled, like Picamera2 did on the drone.
 
@@ -25,6 +26,7 @@ import time
 import types
 from collections import deque
 
+import cv2
 import numpy as np
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -179,6 +181,7 @@ class SimCamera:
         # before Offboard the person stands at their t=0 spot, relative to the drone now
         start = S.start or (0, st[3], st[4], st[2])
         S.truth = look(st, person_ned(t_scn, start))
+        S.truth["det"] = 0
         frame = np.full((H, W, 3), 90, np.uint8)
         if "box" in S.truth:
             x, y, w, h = map(int, S.truth["box"])
@@ -189,47 +192,38 @@ class SimCamera:
         print(f"SIM: camera closed (stalled={self.stalled})", flush=True)
 
 
-def detect_truth():
-    """What YuNet would report for the last frame: list of (x, y, w, h)."""
-    time.sleep(a.detect_ms / 1000)
-    tr = S.truth
-    tr["det"] = 0
-    if "box" not in tr:
-        return []
-    x, y, w, h = tr["box"]
-    u, v = x + w / 2, y + h / 2
-    if w < 20 or not (w * 0.25 < u < W - w * 0.25 and h * 0.25 < v < H - h * 0.25):
-        return []
-    if rng.random() < 0.03:
-        return []
-    tr["det"] = 1
-    u += rng.gauss(0, 1.5)
-    v += rng.gauss(0, 1.5)
-    w *= 1 + rng.gauss(0, 0.03)
-    h = 1.2 * w
-    return [(u - w / 2, v - h / 2, w, h)]
+FACE_BGR = np.array((150, 180, 220), np.int16)
+MIN_FACE_PX = 10       # YuNet needs a face about this wide in the image it is GIVEN
 
 
-class SimYuNet:                     # face_follow.py uses the raw YuNet API
+class SimYuNet:
+    """Stands in for YuNet. Like the real one it only works on the image it is handed (the
+    shrunk whole frame or a full-resolution close-up window): it finds the drawn face there
+    and needs it MIN_FACE_PX wide, so the shrink-vs-window difference shows up for real.
+    Takes --detect-ms (48 ms on the Pi 4), +-0.75 px jitter, misses 3% of faces."""
+
     def setScoreThreshold(self, t): pass
-    def setInputSize(self, s): self.sx, self.sy = W / s[0], H / s[1]
+    def setInputSize(self, s): pass
 
     def detect(self, img):
-        dets = detect_truth()
-        if not dets:
-            return 1, None
-        out = np.zeros((len(dets), 15), np.float32)
-        for i, (x, y, w, h) in enumerate(dets):
-            out[i, :4] = (x / self.sx, y / self.sy, w / self.sx, h / self.sy)
-            out[i, 14] = 0.9
-        return 1, out
-
-
-class SimFaceDetector:              # turret.py uses detectors.FaceDetector
-    def __init__(self, *a_, **k): pass
-
-    def detect(self, frame):
-        return [(x, y, w, h, 0.9, "face 0.90") for x, y, w, h in detect_truth()]
+        time.sleep(a.detect_ms / 1000)
+        mask = (np.abs(img.astype(np.int16) - FACE_BGR).max(axis=2) < 30).astype(np.uint8)
+        n, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+        ih, iw = mask.shape
+        rows = []
+        for x, y, w, h, _area in stats[1:n]:
+            seen = min(w * 1.2 / h, h / (1.2 * w))                    # < 1 if cut off by the edge
+            if w < MIN_FACE_PX or seen < 0.75 or rng.random() < 0.03:
+                continue
+            r = np.zeros(15, np.float32)
+            u, v = x + w / 2 + rng.gauss(0, 0.75), y + h / 2 + rng.gauss(0, 0.75)
+            w = w * (1 + rng.gauss(0, 0.03))
+            r[:4] = (u - w / 2, v - 0.6 * w, w, 1.2 * w)
+            r[14] = 0.9
+            rows.append(r)
+        if rows and S.truth is not None:
+            S.truth["det"] = 1
+        return 1, (np.array(rows) if rows else None)
 
 
 cam_mod = types.ModuleType("camera")
@@ -238,8 +232,6 @@ sys.modules["camera"] = cam_mod
 import faces  # noqa: E402
 faces.load_models = lambda: (SimYuNet(), None)
 faces.load_db = lambda: {}
-import detectors  # noqa: E402
-detectors.FaceDetector = SimFaceDetector
 
 
 def write_log():
