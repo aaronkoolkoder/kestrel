@@ -10,6 +10,8 @@ SAFETY DESIGN
   * Commands are slow velocity requests (default max 1 m/s forward, 30 deg/s yaw).
     It holds altitude unless --use-vertical is given.
   * No target in view -> commands zero velocity (hover).
+  * Camera stops giving frames (3 s) -> sends hover, exits. PX4 then leaves Offboard
+    (its Offboard-loss failsafe), instead of the script hanging mid-command.
 
 USAGE (on the Pi)
   python3 flight/face_follow.py --dry-run                        # no Pixhawk: prints commands, video at :8000
@@ -26,11 +28,10 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vision"))
 
 import cv2
-from libcamera import Transform
-from picamera2 import Picamera2
 
 import faces
 import mjpeg
+from camera import Camera, CameraStalled
 from vehicle import Vehicle
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -75,10 +76,8 @@ db = faces.load_db()
 if a.target and a.target not in db:
     raise SystemExit(f"'{a.target}' is not enrolled. Enrolled: {', '.join(db) or 'nobody'}")
 
-picam2 = Picamera2()
-picam2.configure(picam2.create_video_configuration(
-    main={"size": (W, H), "format": "RGB888"}, transform=Transform(hflip=a.flip, vflip=a.flip)))
-picam2.start()
+cam = Camera(W, H, flip=a.flip)
+print(f"Camera: {cam.kind}", flush=True)
 if a.port:
     mjpeg.start(a.port)
     print(f"Video: http://raspberrypi.local:{a.port}", flush=True)
@@ -108,10 +107,19 @@ def pick_target(frame, dets):
 print("Running. Ctrl+C to stop.", flush=True)
 last_print = 0
 last_seen = 0
+stalled = False        # camera stopped giving frames -> hover and exit instead of hanging
 try:
     while True:
         t0 = time.time()
-        frame = picam2.capture_array()
+        try:
+            frame = cam.read()
+        except CameraStalled as e:
+            print(f"CAMERA STALLED: {e}. Sending hover and exiting.", flush=True)
+            stalled = True
+            break
+        if frame is None:
+            print("End of video.", flush=True)
+            break
         _, dets = detector.detect(cv2.resize(frame, (DW, DH)))
         box, label = pick_target(frame, [] if dets is None else dets)
 
@@ -156,5 +164,7 @@ finally:
         for _ in range(5):
             vehicle.send_velocity(0, 0, 0, 0)
             time.sleep(0.05)
-    picam2.stop()
-    print("Stopped (sent hover command).")
+    cam.close()
+    print("Stopped (sent hover command).", flush=True)
+    if stalled:
+        os._exit(3)    # Picamera2's threads can keep a stalled process alive
