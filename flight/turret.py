@@ -55,8 +55,9 @@ g.add_argument("--port", type=int, default=8000, help="video page port (0 = off)
 g.add_argument("--rate", type=float, default=10.0,
                help="max frames per second (a Pi 4 on 32-bit Pi OS manages ~15 in face mode)")
 g = ap.add_argument_group("aiming")
-g.add_argument("--yaw-gain", type=float, default=40.0, help="deg/s of turn per unit of offset")
-g.add_argument("--max-yaw", type=float, default=30.0, help="max yaw rate deg/s")
+g.add_argument("--yaw-gain", type=float, default=60.0,
+               help="deg/s of turn per unit of offset (60: full 45 deg/s once the target is 3/4 of the way out)")
+g.add_argument("--max-yaw", type=float, default=45.0, help="max yaw rate deg/s")
 g.add_argument("--deadband", type=float, default=0.05, help="no turning inside +-this offset")
 g.add_argument("--switch-ratio", type=float, default=1.3,
                help="switch to another person only if their box is this many times bigger (nearer)")
