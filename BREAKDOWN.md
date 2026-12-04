@@ -36,8 +36,8 @@ The drone carries a Raspberry Pi with a camera. The Pi **recognizes a specific p
 | What the camera sees | What the drone does |
 |---|---|
 | Face is **left or right** of center | **Turns** (yaws) toward it, up to 45°/s |
-| Face looks **small** (person far away) | Flies **forward**, up to 1 m/s |
-| Face looks **big** (person too close) | **Backs off**, up to 0.5 m/s |
+| Face looks **small** (person further than 2 m) | Flies **forward**, up to 1.5 m/s (faster the further behind) |
+| Face looks **big** (person closer than 2 m) | **Backs off**, up to 0.5 m/s |
 | Face is centered and the right size | Holds position |
 | **No face** in view | **Hovers** in place |
 | Height | Stays fixed (we don't climb or descend for now) |
@@ -117,7 +117,7 @@ Everything is in the [`firmware/pixhawk/`](firmware/pixhawk/) folder. Full click
 | 2 | **Bench link:** Pixhawk on USB to the Pi | **OFF** | Pi sees PX4; switching to Offboard is accepted |
 | 3 | **Bench TELEM2:** same, but using the TELEM2 wire | **OFF** | Same as #2 |
 | 4 | **Failsafe check:** unplug the Pi while in Offboard | **OFF** | PX4 goes to Position within about 1 s |
-| 5 | **First flight:** open field, 3–5 m up, `--max-fwd 0.5` | ON | Turns toward the target, holds distance, hovers when they leave |
+| 5 | **First flight:** open field, about 2 m up (higher and a level camera can't see faces), `--max-fwd 0.5` | ON | Turns toward the target, holds distance, hovers when they leave |
 | 6 | **Tune:** distance, speeds, recognition threshold | ON | Smooth follow |
 
 **For flight tests:** one person flies with a hand on the mode switch. The person being followed knows it's coming. Nobody else within 30 m. In Canada, follow Transport Canada rules: drones over 250 g need registration and a pilot certificate.

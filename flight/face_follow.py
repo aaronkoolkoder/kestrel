@@ -7,9 +7,14 @@ SAFETY DESIGN
       ArduPilot: GUIDED      PX4: OFFBOARD
     Only in that mode does the autopilot obey these commands. Flip back to
     Loiter/Position (or your usual mode) at any time to take control back instantly.
-  * Commands are slow velocity requests (default max 1 m/s forward, 45 deg/s yaw).
+  * Commands are velocity requests (default max 1.5 m/s forward, 45 deg/s yaw).
     It holds altitude unless --use-vertical is given.
-  * No target in view -> commands zero velocity (hover).
+  * Keeps --distance metres from the face (worked out from the face's size in the image),
+    flying forward faster the further behind it is. Turns by compass heading (aim.HeadingTracker).
+  * Face missed for a frame or two -> carries on for 0.3 s; lost longer -> hover
+    (still turning the way they went for --search s).
+  * FLY AT ABOUT 2 m. With the camera level, from 3 m up a standing person's face is only
+    in frame from ~3.7 m away, and faces are too small to detect beyond ~5 m.
   * Camera stops giving frames (3 s) -> sends hover, exits. PX4 then leaves Offboard
     (its Offboard-loss failsafe), instead of the script hanging mid-command.
 
@@ -42,13 +47,17 @@ ap.add_argument("--dry-run", action="store_true", help="no Pixhawk; just print c
 ap.add_argument("--target", help="enrolled name to follow (default: biggest face)")
 ap.add_argument("--flip", action="store_true", help="camera mounted upside down")
 ap.add_argument("--port", type=int, default=8000, help="video page port (0 = off)")
-ap.add_argument("--face-size", type=float, default=0.12,
-                help="desired face width as fraction of image (bigger = follows closer)")
-ap.add_argument("--max-fwd", type=float, default=1.0, help="max forward speed m/s")
+ap.add_argument("--distance", type=float, default=2.0, help="metres to keep from the face")
+ap.add_argument("--fwd-gain", type=float, default=1.0,
+                help="m/s forward per metre too far (1: 1 m/s when 1 m further than --distance)")
+ap.add_argument("--max-fwd", type=float, default=1.5, help="max forward speed m/s (walking pace is 1.2-1.4)")
 ap.add_argument("--max-back", type=float, default=0.5, help="max backward speed m/s")
 ap.add_argument("--max-yaw", type=float, default=45.0, help="max yaw rate deg/s")
-ap.add_argument("--yaw-gain", type=float, default=90.0,
-                help="deg/s of turn per unit of offset (90: full 45 deg/s once the face is halfway to the edge)")
+ap.add_argument("--yaw-gain", type=float, default=1.5,
+                help="deg/s of turn per degree the face is off (1.5: full 45 deg/s from 30 deg off)")
+ap.add_argument("--search", type=float, default=1.5,
+                help="face lost: keep turning the way it went for this many seconds")
+ap.add_argument("--hfov", type=float, default=aim.HFOV_DEG, help="camera horizontal field of view, deg")
 ap.add_argument("--rate", type=float, default=15.0,
                 help="max frames per second (a Pi 4 on 32-bit Pi OS manages ~15)")
 ap.add_argument("--use-vertical", action="store_true", help="also climb/descend to center the face")
@@ -57,15 +66,19 @@ ap.add_argument("--thresh", type=float, default=0.6, help="face detector confide
 a = ap.parse_args()
 if not 1 <= a.rate <= 30:
     raise SystemExit("--rate must be 1-30 frames per second.")
+if not 0.2 <= a.yaw_gain <= 5:
+    raise SystemExit("--yaw-gain is now deg/s per degree off target: use 0.2-5 (default 1.5).")
+if a.distance < 1.0:
+    raise SystemExit("--distance under 1 m is too close to a person.")
 
 W, H, DW, DH = 640, 480, 320, 240
 SX, SY = W / DW, H / DH
 RATE_HZ = a.rate
+CAMERA_DELAY = 0.05                  # s: a frame is about this old when read() returns it
+COAST = 0.3                          # s: keep the last forward speed through a missed detection
 
-# Gains (start gentle; tune in flight). Yaw: --yaw-gain deg/s per unit offset, capped at --max-yaw.
-K_FWD = 8.0                          # m/s per unit of face-size error
 K_VZ = a.max_vz
-DEADBAND_X, DEADBAND_SIZE, DEADBAND_Y = 0.08, 0.015, 0.15
+DEADBAND_YAW, DEADBAND_DIST, DEADBAND_Y = 1.0, 0.15, 0.15
 
 
 def clamp(v, lo, hi):
@@ -110,9 +123,12 @@ def pick_target(frame, dets):
     return best, best_label
 
 
+tracker = aim.HeadingTracker(a.yaw_gain, a.max_yaw, DEADBAND_YAW, a.search)
 print("Running. Ctrl+C to stop.", flush=True)
 last_print = 0
 last_seen = 0
+dist = None            # smoothed distance to the face, m
+vx_last = 0.0
 stalled = False        # camera stopped giving frames -> hover and exit instead of hanging
 try:
     while True:
@@ -126,23 +142,37 @@ try:
         if frame is None:
             print("End of video.", flush=True)
             break
+        t_frame = time.time() - CAMERA_DELAY
+        heading_at_frame = vehicle.heading_deg(t_frame) if vehicle else 0.0
         _, dets = detector.detect(cv2.resize(frame, (DW, DH)))
         box, label = pick_target(frame, [] if dets is None else dets)
 
-        vx = vz = yaw = 0.0
+        vx = vz = 0.0
+        bearing = None
         if box is not None:
             last_seen = time.time()
             x, y, w, h = box[:4]
             ex = ((x + w / 2) - W / 2) / (W / 2)          # -1 (left) .. +1 (right)
             ey = ((y + h / 2) - H / 2) / (H / 2)          # -1 (top)  .. +1 (bottom)
-            size_err = a.face_size - w / W                # + = too far, - = too close
-            yaw = math.radians(aim.yaw_rate_deg(ex, a.yaw_gain, a.max_yaw, DEADBAND_X))
-            if abs(size_err) > DEADBAND_SIZE and abs(ex) < 0.5:   # only move fwd/back when roughly centered
-                vx = clamp(K_FWD * size_err, -a.max_back, a.max_fwd)
+            bearing = aim.bearing_deg(ex, a.hfov)
+            d = aim.face_distance(w / W, a.hfov)
+            dist = d if dist is None else dist + 0.4 * (d - dist)
+            gap = dist - a.distance                       # + = too far, - = too close
+            if abs(gap) > DEADBAND_DIST and abs(bearing) < 15:   # only move fwd/back when roughly facing them
+                vx = clamp(a.fwd_gain * gap, -a.max_back, a.max_fwd)
             if a.use_vertical and abs(ey) > DEADBAND_Y:
                 vz = clamp(K_VZ * ey, -a.max_vz, a.max_vz)  # face low in image -> descend (z down +)
             cx, cy = int(x + w / 2), int(y + h / 2)
             cv2.line(frame, (W // 2, H // 2), (cx, cy), (0, 255, 255), 2)
+            label = f"{label} {dist:.1f} m"
+        elif time.time() - last_seen < COAST:
+            vx = vx_last                                  # one missed detection: don't brake
+        else:
+            dist = None
+        vx_last = vx
+        now = time.time()
+        yaw = math.radians(tracker.update(bearing, heading_at_frame,
+                                          vehicle.heading_deg() if vehicle else 0.0, t_frame, now))
 
         if vehicle:
             vehicle.send_velocity(vx, 0.0, vz, yaw)
@@ -153,7 +183,7 @@ try:
 
         cmd = f"fwd {vx:+.2f} m/s  yaw {math.degrees(yaw):+.0f} deg/s  down {vz:+.2f}"
         cv2.putText(frame, status, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
-        cv2.putText(frame, cmd if box is not None else "no target -> hover",
+        cv2.putText(frame, cmd if box is not None or yaw else "no target -> hover",
                     (8, H - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
         if a.port:
             mjpeg.publish(frame)

@@ -18,6 +18,10 @@ from scenarios import SCENARIOS, STALL_AT  # noqa: E402
 
 OUT = os.path.join(HERE, "out")
 TOL = 0.05
+TAGS = ("old", "p45", "new")
+LABEL = {"old": "old: image steering, 30 deg/s", "p45": "image steering, 45 deg/s",
+         "g15": "heading tracker, gain 1.5", "new": "new: heading tracker, 45 deg/s"}
+COLOR = {"old": "tab:orange", "p45": "tab:green", "g15": "tab:purple", "new": "tab:blue"}
 
 
 def load(path):
@@ -132,15 +136,14 @@ def fmt(v, f="{:.2f}"):
     return "-" if v is None else f.format(v)
 
 
-def plot_turret(res, ax_off, ax_yaw, label):
+def plot_turret(res, ax_off, ax_yaw, label, color):
     pi, px = res["pi"], res["px"]
     t = [r["ts"] for r in pi if num(r["true_off"])]
-    ax_off.plot(t, [r["true_off"] for r in pi if num(r["true_off"])], lw=1.2, label=f"{label}: where the face really is")
+    ax_off.plot(t, [r["true_off"] for r in pi if num(r["true_off"])], lw=1.2, color=color, label=f"{label}")
     ax_off.axhspan(-TOL, TOL, color="green", alpha=0.12)
     ax_off.axhline(1, color="grey", ls=":", lw=0.8)
     ax_off.axhline(-1, color="grey", ls=":", lw=0.8)
-    ax_yaw.plot([r["ts"] for r in pi], [r["cmd_yaw"] for r in pi], lw=0.9, ls="--", label=f"{label}: commanded")
-    ax_yaw.plot([r["ts"] for r in px], [r["yawspeed"] for r in px], lw=1.2, label=f"{label}: PX4 actual")
+    ax_yaw.plot([r["ts"] for r in px], [r["yawspeed"] for r in px], lw=1.2, color=color, label=f"{label}")
 
 
 def main():
@@ -151,7 +154,7 @@ def main():
     for name in SCENARIOS:
         if SCENARIOS[name][0] != "turret" or name in STALL_AT:
             continue
-        for tag in ("new", "old"):
+        for tag in TAGS:
             r = by.get((name, tag))
             if not r or "seen_pct" not in r:
                 continue
@@ -166,7 +169,7 @@ def main():
     for name in SCENARIOS:
         if SCENARIOS[name][0] != "follow" or name in STALL_AT:
             continue
-        for tag in ("new", "old"):
+        for tag in TAGS:
             r = by.get((name, tag))
             if not r or "seen_pct" not in r:
                 continue
@@ -174,11 +177,11 @@ def main():
                          f"  {r['dist_mean']:9.2f}  {r['dist_max']:8.2f}  {r['dist_end']:8.2f}  {fmt(r.get('max_yawspeed'), '{:7.0f}')}")
     lines.append("")
     lines.append("CAMERA STALL")
-    for name in STALL_AT:
-        r = by.get((name, "new"))
+    for name, tag in ((n, t) for n in STALL_AT for t in ("p45", "new")):
+        r = by.get((name, tag))
         if not r:
             continue
-        lines.append(f"  {name}: stall at {r['stall_at']:.0f} s, last setpoint {r['last_cmd'] - r['stall_at']:+.2f} s after it, "
+        lines.append(f"  {name} [{tag}]: stall at {r['stall_at']:.0f} s, last setpoint {r['last_cmd'] - r['stall_at']:+.2f} s after it, "
                      f"PX4 left Offboard {fmt(r.get('failsafe_after'))} s after the stall -> {r.get('failsafe_mode')}; "
                      f"moved {fmt(r.get('drift_to_failsafe'))} m before that, {fmt(r.get('drift_total'))} m in total; "
                      f"ended in {r.get('mode_end')}")
@@ -190,15 +193,15 @@ def main():
     tur = [n for n in SCENARIOS if SCENARIOS[n][0] == "turret" and n not in STALL_AT]
     fig, axs = plt.subplots(len(tur), 2, figsize=(15, 3.1 * len(tur)), squeeze=False)
     for i, name in enumerate(tur):
-        for tag in ("old", "new"):
+        for tag in TAGS:
             r = by.get((name, tag))
             if r and r["pi"]:
-                plot_turret(r, axs[i][0], axs[i][1], "old 30 deg/s" if tag == "old" else "new 45 deg/s")
+                plot_turret(r, axs[i][0], axs[i][1], LABEL[tag], COLOR[tag])
         axs[i][0].set_title(f"{name}: {SCENARIOS[name][4]}", fontsize=9, loc="left")
         axs[i][0].set_ylabel("face offset\n(-1 left edge, +1 right)")
         axs[i][0].set_ylim(-1.3, 1.3)
         axs[i][1].set_ylabel("yaw rate deg/s")
-        axs[i][1].set_title("turn rate: commanded vs what PX4 did", fontsize=9, loc="left")
+        axs[i][1].set_title("how fast the drone actually turned (PX4)", fontsize=9, loc="left")
         for ax in axs[i]:
             ax.set_xlim(-1, SCENARIOS[name][2])
             ax.grid(alpha=0.3)
@@ -213,7 +216,7 @@ def main():
     fig, axs = plt.subplots(len(fol), 2, figsize=(15, 4 * len(fol)), squeeze=False)
     for i, name in enumerate(fol):
         person = SCENARIOS[name][1]
-        for tag, col in (("old", "tab:orange"), ("new", "tab:blue")):
+        for tag, col in ((t, COLOR[t]) for t in TAGS):
             r = by.get((name, tag))
             if not r or not r["px"]:
                 continue
@@ -225,7 +228,7 @@ def main():
             c, s = math.cos(yaw0), math.sin(yaw0)
             xs = [c * (q["n"] - n0) + s * (q["e"] - e0) for q in px]
             ys = [-s * (q["n"] - n0) + c * (q["e"] - e0) for q in px]
-            lab = "old 30 deg/s" if tag == "old" else "new 45 deg/s"
+            lab = LABEL[tag]
             axs[i][0].plot(ys, xs, color=col, lw=1.5, label=f"drone ({lab})")
             run = [q for q in r["pi"] if q["in_ctrl"] == 1 and num(q["dist"])]
             axs[i][1].plot([q["ts"] for q in run], [q["dist"] for q in run], color=col, label=f"distance ({lab})")
@@ -238,7 +241,8 @@ def main():
         axs[i][0].set_xlabel("metres right")
         axs[i][0].set_ylabel("metres forward")
         axs[i][0].set_title(f"{name}: {SCENARIOS[name][4]}", fontsize=9, loc="left")
-        axs[i][1].axhline(1.3, color="green", ls=":", label="target distance (face 12% of width)")
+        axs[i][1].axhline(2.0, color="green", ls=":", label="target distance (new: 2 m)")
+        axs[i][1].axhline(1.3, color="grey", ls=":", label="target distance (old: face 12% of width)")
         axs[i][1].axhline(5.0, color="red", ls=":", label="face too small to detect")
         axs[i][1].set_ylabel("distance to face, m")
         axs[i][1].set_xlabel("seconds since Offboard")
@@ -249,11 +253,11 @@ def main():
     fig.savefig(os.path.join(OUT, "follow.png"), dpi=90)
 
     # ---- figure 3: camera stall ----
-    st = [n for n in STALL_AT if (n, "new") in by]
+    st = [(n, t) for n in STALL_AT for t in ("p45", "new") if (n, t) in by]
     if st:
         fig, axs = plt.subplots(len(st), 1, figsize=(12, 3.4 * len(st)), squeeze=False)
-        for i, name in enumerate(st):
-            r = by[(name, "new")]
+        for i, (name, tag) in enumerate(st):
+            r = by[(name, tag)]
             px = r["px"]
             at = min(px, key=lambda q: abs(q["ts"] - STALL_AT[name]))
             ax = axs[i][0]
@@ -271,7 +275,8 @@ def main():
                 ax.axvline(tm, color="grey", lw=0.6)
                 ax.text(tm, ax.get_ylim()[1] if False else 0.02, f" {md}", rotation=90, fontsize=7,
                         transform=ax.get_xaxis_transform(), va="bottom")
-            ax.set_title(f"{name}: {SCENARIOS[name][4]}", fontsize=9, loc="left")
+            ax.set_title(f"{name} ({'before' if tag == 'p45' else 'after'} the keep-alive): {SCENARIOS[name][4]}",
+                         fontsize=9, loc="left")
             ax.set_xlabel("seconds since Offboard")
             ax.grid(alpha=0.3)
             ax.legend(fontsize=7, loc="upper left")

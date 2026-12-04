@@ -1,6 +1,7 @@
 """Turret aiming math and the fire rule. Pure Python (no camera, drone or GPIO),
 so it can be unit-tested anywhere:  python3 -m unittest tests/test_aim.py
 """
+import math
 import time
 
 
@@ -20,6 +21,71 @@ def yaw_rate_deg(err, gain=40.0, max_rate=30.0, deadband=0.05):
     if abs(err) <= deadband:
         return 0.0
     return clamp(gain * err, -max_rate, max_rate)
+
+
+HFOV_DEG = 53.5          # OV5647 (Pi Camera v1.3) horizontal field of view
+FACE_WIDTH_M = 0.16      # typical adult face width (YuNet box)
+
+
+def wrap_deg(a):
+    """Angle to -180..180 degrees."""
+    return (a + 180.0) % 360.0 - 180.0
+
+
+def bearing_deg(err, hfov_deg=HFOV_DEG):
+    """Image offset (-1 left edge .. +1 right edge) -> degrees off the camera axis."""
+    return math.degrees(math.atan(err * math.tan(math.radians(hfov_deg) / 2)))
+
+
+def face_distance(face_frac, hfov_deg=HFOV_DEG, face_w=FACE_WIDTH_M):
+    """Face box width as a fraction of image width -> distance to the face in metres.
+    (0.12 -> 1.3 m, 0.06 -> 2.7 m, 0.03 -> 5.3 m with the OV5647.)"""
+    return face_w / (2 * max(face_frac, 1e-3) * math.tan(math.radians(hfov_deg) / 2))
+
+
+class HeadingTracker:
+    """Turns the drone to face a target by COMPASS HEADING instead of steering by the image alone.
+
+    Each detection gives the target's heading = the drone's heading when the frame was taken
+    + the target's angle in the image. The turn rate is then worked out from the drone's
+    CURRENT heading, so the ~0.1 s camera + detector delay no longer makes it overshoot.
+    It also estimates how fast the target is moving round the drone and turns at that rate
+    too (feed-forward), so a walking person is tracked without trailing behind.
+    Target lost: keeps turning the way it was going for `search` seconds, then stops.
+
+      update(bearing, heading_at_frame, heading_now, t_frame, now) -> yaw rate deg/s (+ = right)
+    """
+
+    def __init__(self, gain=1.5, max_rate=45.0, deadband=0.5, search=1.5, smoothing=0.3):
+        self.gain, self.max_rate, self.deadband = gain, max_rate, deadband
+        self.search, self.smoothing = search, smoothing
+        self.target = None        # target heading (deg) at time t_seen
+        self.t_seen = None        # when the frame that last showed the target was taken
+        self.rate = 0.0           # target's movement round the drone, deg/s
+
+    def lost_for(self, now):
+        return None if self.t_seen is None else now - self.t_seen
+
+    def update(self, bearing, heading_at_frame, heading_now, t_frame, now):
+        if bearing is not None:
+            seen = heading_at_frame + bearing
+            inst = None
+            if self.target is not None and 0 < t_frame - self.t_seen < 0.5:
+                inst = wrap_deg(seen - self.target) / (t_frame - self.t_seen)
+            if inst is not None and abs(inst) <= 2 * self.max_rate:     # (noisy, so allow 2x)
+                inst = clamp(inst, -self.max_rate, self.max_rate)
+                self.rate += self.smoothing * (inst - self.rate)
+            else:
+                self.rate = 0.0   # new target, back after a gap, or a jump no person could make
+            self.target, self.t_seen = seen, t_frame
+        elif self.target is None or now - self.t_seen > self.search:
+            self.target, self.t_seen, self.rate = None, None, 0.0
+            return 0.0
+        predicted = self.target + self.rate * (now - self.t_seen)
+        err = wrap_deg(predicted - heading_now)
+        if abs(err) <= self.deadband and abs(self.rate) < 2.0:
+            return 0.0
+        return clamp(self.rate + self.gain * err, -self.max_rate, self.max_rate)
 
 
 def _area(b):

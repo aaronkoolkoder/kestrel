@@ -92,5 +92,64 @@ class TestFireRule(unittest.TestCase):
         self.assertTrue(rule.update(0.0, 0.4, True))
 
 
+class TestGeometry(unittest.TestCase):
+    def test_bearing(self):
+        self.assertAlmostEqual(aim.bearing_deg(0.0), 0.0)
+        self.assertAlmostEqual(aim.bearing_deg(1.0), 26.75)       # image edge = half the 53.5 deg view
+        self.assertAlmostEqual(aim.bearing_deg(-1.0), -26.75)
+
+    def test_face_distance(self):
+        self.assertAlmostEqual(aim.face_distance(0.12), 1.32, places=2)
+        self.assertAlmostEqual(aim.face_distance(0.03), 5.29, places=2)
+
+
+class TestHeadingTracker(unittest.TestCase):
+    def tracker(self, **kw):
+        return aim.HeadingTracker(gain=2.0, max_rate=45.0, deadband=0.5, search=1.5, **kw)
+
+    def test_turns_toward_target(self):
+        tr = self.tracker()
+        self.assertAlmostEqual(tr.update(10.0, 0.0, 0.0, 0.0, 0.1), 20.0)      # 2 deg/s per deg
+        self.assertEqual(tr.update(-40.0, 0.0, 0.0, 0.2, 0.3), -45.0)           # capped (new target: no rate yet)
+
+    def test_no_overshoot_from_camera_delay(self):
+        # Frame taken when the drone pointed at 0 deg showed the target 10 deg right.
+        # By the time the detection is ready the drone has turned to 10 deg: stop turning.
+        tr = self.tracker()
+        self.assertEqual(tr.update(10.0, 0.0, 10.0, 0.0, 0.1), 0.0)
+
+    def test_deadband(self):
+        tr = self.tracker()
+        self.assertEqual(tr.update(0.3, 0.0, 0.0, 0.0, 0.1), 0.0)
+
+    def test_matches_a_moving_target(self):
+        # Target walks round the drone at 20 deg/s; the drone keeps pointing at it.
+        tr = self.tracker()
+        for i in range(30):
+            t = i / 15
+            out = tr.update(0.0, 20.0 * t, 20.0 * t + 2.0, t, t + 0.1)
+        self.assertAlmostEqual(out, 20.0, delta=1.0)       # turns at the target's speed, no lag needed
+
+    def test_jump_is_not_movement(self):
+        # Target jumps 23 deg in one frame (someone else, or a bad detection): aim at it,
+        # but don't think it's moving at 345 deg/s and keep swinging past it.
+        tr = self.tracker()
+        for i in range(10):
+            tr.update(0.0, 0.0, 0.0, i / 15, i / 15 + 0.1)
+        tr.update(23.0, 0.0, 0.0, 10 / 15, 10 / 15 + 0.1)
+        self.assertEqual(tr.rate, 0.0)
+        self.assertEqual(tr.update(0.0, 23.0, 23.0, 11 / 15, 11 / 15 + 0.1), 0.0)   # there: stop
+
+    def test_search_then_stop(self):
+        tr = self.tracker()
+        for i in range(15):
+            t = i / 15
+            tr.update(0.0, 30.0 * t, 30.0 * t, t, t + 0.1)
+        t_last = 14 / 15
+        self.assertGreater(tr.update(None, 0.0, 30.0 * (t_last + 0.5), t_last + 0.5, t_last + 0.5), 20.0)
+        self.assertEqual(tr.update(None, 0.0, 60.0, t_last + 2.0, t_last + 2.0), 0.0)   # gave up
+        self.assertEqual(tr.update(None, 0.0, 60.0, t_last + 2.1, t_last + 2.1), 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

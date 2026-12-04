@@ -6,7 +6,10 @@ SAFETY DESIGN
   * The pilot takes off in Position mode, then flips the RC mode switch to OFFBOARD.
     Only then does PX4 obey: it holds the spot where Offboard started and only turns (yaw).
     Flip back to Position (or move the sticks) to take control back instantly.
-  * No person in view -> hold still, no turning.
+  * Aims by compass heading (aim.HeadingTracker): it knows which way the drone pointed when
+    each frame was taken, so camera delay doesn't make it overshoot, and it matches a walking
+    person's speed round the drone. Person lost -> keeps turning their way for --search s,
+    then holds still.
   * Camera stops giving frames (3 s) -> pump off, hold sent, exit; turret.service restarts it.
   * The pump NEVER fires unless --fire is given. With a Pixhawk connected it also needs
     the drone ARMED and in OFFBOARD. Bursts are short (0.3 s), with a cooldown and a
@@ -55,10 +58,14 @@ g.add_argument("--port", type=int, default=8000, help="video page port (0 = off)
 g.add_argument("--rate", type=float, default=10.0,
                help="max frames per second (a Pi 4 on 32-bit Pi OS manages ~15 in face mode)")
 g = ap.add_argument_group("aiming")
-g.add_argument("--yaw-gain", type=float, default=60.0,
-               help="deg/s of turn per unit of offset (60: full 45 deg/s once the target is 3/4 of the way out)")
+g.add_argument("--yaw-gain", type=float, default=1.5,
+               help="deg/s of turn per degree the target is off (1.5: full 45 deg/s from 30 deg off)")
 g.add_argument("--max-yaw", type=float, default=45.0, help="max yaw rate deg/s")
-g.add_argument("--deadband", type=float, default=0.05, help="no turning inside +-this offset")
+g.add_argument("--deadband", type=float, default=0.5, help="no turning when within this many degrees")
+g.add_argument("--search", type=float, default=1.5,
+               help="target lost: keep turning the way it was going for this many seconds")
+g.add_argument("--hfov", type=float, default=aim.HFOV_DEG,
+               help="camera horizontal field of view, deg (OV5647: 53.5, Camera Module 3 Wide: 102)")
 g.add_argument("--switch-ratio", type=float, default=1.3,
                help="switch to another person only if their box is this many times bigger (nearer)")
 g.add_argument("--aim-x", type=float, default=0.0, help="crosshair shift left/right (-1..1), from spray tests")
@@ -83,10 +90,13 @@ if a.burst > 1.0:
     raise SystemExit("--burst over 1 s is not allowed.")
 if not 1 <= a.rate <= 30:
     raise SystemExit("--rate must be 1-30 frames per second.")
+if not 0.2 <= a.yaw_gain <= 5:
+    raise SystemExit("--yaw-gain is now deg/s per degree off target: use 0.2-5 (default 1.5).")
 if a.lock_frames is None:
     a.lock_frames = max(1, round(a.rate / 2))   # on target for ~0.5 s before firing, at any --rate
 
 RATE_HZ = a.rate
+CAMERA_DELAY = 0.05    # s: a frame is about this old when read() returns it
 signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
 
 # ---------------- Set up ----------------
@@ -104,6 +114,7 @@ detector = PersonDetector(a.model) if a.detect == "person" else FaceDetector(tar
 cam = Camera(a.width, a.height, flip=a.flip, source=a.source)
 print(f"Camera: {cam.kind}", flush=True)
 rule = aim.FireRule(a.tolerance, a.lock_frames, a.min_height, a.cooldown, a.max_bursts)
+tracker = aim.HeadingTracker(a.yaw_gain, a.max_yaw, a.deadband, a.search)
 writer = None
 if a.port:
     mjpeg.start(a.port)
@@ -124,7 +135,8 @@ def draw(frame, tgt, err, yaw_deg, status, firing):
         cv2.putText(frame, label, (int(x), max(15, int(y) - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
         cv2.line(frame, (ax, ay), (int(x + w / 2), ay), (0, 255, 255), 2)
     cv2.putText(frame, status, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
-    bottom = f"yaw {yaw_deg:+.0f} deg/s  offset {err:+.2f}" if tgt is not None else "no target -> hold"
+    bottom = (f"yaw {yaw_deg:+.0f} deg/s  offset {err:+.2f}" if tgt is not None
+              else f"searching: yaw {yaw_deg:+.0f} deg/s" if yaw_deg else "no target -> hold")
     cv2.putText(frame, bottom, (8, H - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
     if firing:
         cv2.putText(frame, "FIRE", (W - 90, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 3)
@@ -148,14 +160,18 @@ try:
         if frame is None:
             print("End of video.", flush=True)
             break
+        t_frame = time.time() - CAMERA_DELAY
+        heading_at_frame = vehicle.heading_deg(t_frame) if vehicle else 0.0
         H, W = frame.shape[:2]
         tgt = aim.pick_target(detector.detect(frame), tgt, a.switch_ratio)
 
-        err, yaw_deg = None, 0.0
+        err = None
         if tgt is not None:
             x, y, w, h = tgt[:4]
             err = aim.offset(x + w / 2, W, a.aim_x)
-            yaw_deg = aim.yaw_rate_deg(err, a.yaw_gain, a.max_yaw, a.deadband)
+        now = time.time()
+        yaw_deg = tracker.update(None if err is None else aim.bearing_deg(err, a.hfov), heading_at_frame,
+                                 vehicle.heading_deg() if vehicle else 0.0, t_frame, now)
 
         # --- supervisor: may the pump fire? ---
         if vehicle:

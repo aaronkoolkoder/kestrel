@@ -93,7 +93,7 @@ sudo cp ~/kestrel/flight/turret.service /etc/systemd/system/ && sudo systemctl d
 journalctl -u turret -f          # watch it
 sudo systemctl stop turret       # stop it before running camera/Pixhawk scripts by hand
 ```
-If the Pi camera stops giving frames (on the drone it stalled every 1-8 minutes), `turret.py` prints `CAMERA STALLED`, switches the pump off, sends a hold and exits; the service restarts it with a fresh camera about 5 s later. `scripts/setup.sh` also stops the desktop's audio/video service (WirePlumber) probing the camera at login, so it can't grab the camera before `turret.py` does. By hand:
+If the Pi camera stops giving frames (on the drone it stalled every 1-8 minutes), `turret.py` prints `CAMERA STALLED`, switches the pump off, sends a hold and exits; the service restarts it with a fresh camera about 5 s later. While it waits for the camera, `vehicle.py` keeps sending "hold here, don't turn" so the drone doesn't carry on turning. Once the script exits, PX4 drops out of Offboard about 1-2 s later. When the restarted script starts sending again, PX4 goes back into Offboard by itself (the switch is still on Offboard), and the turret carries on from where the drone is. Flip to Position if you'd rather it didn't. `scripts/setup.sh` also stops the desktop's audio/video service (WirePlumber) probing the camera at login, so it can't grab the camera before `turret.py` does. By hand:
 ```bash
 sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumber/51-kestrel-no-cameras.lua /etc/wireplumber/main.lua.d/
 ```
@@ -101,6 +101,7 @@ sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumb
 - With a Pixhawk connected, the pump fires only when the drone is **armed and in Offboard**. Without `--fire` it never fires.
 - In Offboard it holds the position it had when you flipped the switch. Flip back to Position to take over.
 - Spray hits off to one side? Shift the crosshair with `--aim-x 0.03` (positive = right).
+- **Aiming:** it turns toward the person by compass heading (`aim.HeadingTracker`). It remembers which way the drone pointed when each frame was taken, so camera delay doesn't make it overshoot, and it turns at the person's own speed round the drone, so it keeps a walking person centred and can fire at them. Lost them? It keeps turning their way for `--search 1.5` s, then holds. `--yaw-gain 1.5` = deg/s of turn per degree off target; `--max-yaw 45` caps it (PX4 itself allows up to `MC_YAWRATE_MAX`, 200 deg/s, in Offboard).
 - **Frame rate:** `--rate` sets the maximum frames per second (default 10). On a Pi 4 with 32-bit Pi OS in face mode the loop manages about 15 fps while someone watches the video page and about 18 when nobody does (face detection takes ~48 ms a frame; the page's JPEG takes ~13 ms and is only made while the page is open). The pump still waits ~0.5 s on target at any rate (`--lock-frames` overrides).
 - Firing at people too far away to reach? Use `--min-height 0.3`: it then fires only when the person's box fills at least 30% of the image height.
 - Camera Module 3 Wide: add `--height 360` to keep the full 120° view.
@@ -138,6 +139,8 @@ PX4 parameters: see [`firmware/pixhawk/INSTRUCTIONS.txt`](firmware/pixhawk/INSTR
 - In Canada, follow Transport Canada drone rules (registration and pilot certificate over 250 g; keep 30 m from bystanders under basic operations).
 
 ## Tuning
-- `--face-size 0.12`: how big the face should be in the frame. Larger means it follows closer.
-- `--max-fwd`, `--max-yaw`: speed limits. Start low.
+- `--distance 2.0`: metres to keep from the face (worked out from the face's size in the image). Under 1 m is refused.
+- `--max-fwd 1.5`, `--max-back 0.5`, `--max-yaw 45`: speed limits. Start low (`--max-fwd 0.5`) for the first flights.
+- `--fwd-gain 1.0`: m/s forward per metre it's behind. `--yaw-gain 1.5`: deg/s of turn per degree the face is off.
+- **Fly at about 2 m.** With the camera level, a standing person's face is only in frame from 2.4 m away at 2.5 m up, 3.7 m at 3 m up and 6.3 m at 4 m up, and faces are too small to detect beyond about 5 m. To fly higher, tilt the camera down (15° lets 3 m work from 1.9 m away).
 - `MATCH_THRESHOLD` in `vision/faces.py` (0.363): raise it if two people get confused.

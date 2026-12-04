@@ -75,27 +75,11 @@ class SimVehicle(real_vehicle.Vehicle):
         self.m.mav.command_long_send(self.m.target_system, self.m.target_component,
                                      511, 0, 32, 20000, 0, 0, 0, 0, 0)   # LOCAL_POSITION_NED at 50 Hz
 
-    def _rx(self):
-        mav = self.mavutil.mavlink
-        last_hb = 0
-        while True:
-            if time.time() - last_hb > 1:
-                self.m.mav.heartbeat_send(mav.MAV_TYPE_ONBOARD_CONTROLLER, mav.MAV_AUTOPILOT_INVALID, 0, 0, 0)
-                last_hb = time.time()
-            msg = self.m.recv_match(type=["HEARTBEAT", "LOCAL_POSITION_NED", "ATTITUDE"], blocking=True, timeout=0.5)
-            if msg is None or msg.get_srcSystem() != self.m.target_system:
-                continue
-            kind = msg.get_type()
-            if kind == "HEARTBEAT" and msg.get_srcComponent() == self.m.target_component:
-                self.mode = self.mavutil.mode_string_v10(msg)
-                self.armed = bool(msg.base_mode & mav.MAV_MODE_FLAG_SAFETY_ARMED)
-            elif kind == "LOCAL_POSITION_NED":
-                self.position = (msg.x, msg.y, msg.z)
-                self.position_time = time.time()
-            elif kind == "ATTITUDE":
-                self.heading, self.roll, self.pitch = msg.yaw, msg.roll, msg.pitch
-                if self.position:
-                    S.hist.append((time.time(), msg.roll, msg.pitch, msg.yaw, *self.position))
+    def _attitude(self, msg):
+        super()._attitude(msg)
+        self.roll, self.pitch = msg.roll, msg.pitch
+        if self.position:
+            S.hist.append((time.time(), msg.roll, msg.pitch, msg.yaw, *self.position))
 
     def _log(self, vx, yaw_rate):
         S.cmd_time = time.time()
