@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import cv2
 
+import aim
 import faces
 import mjpeg
 from camera import Camera, CameraStalled
@@ -46,17 +47,22 @@ ap.add_argument("--face-size", type=float, default=0.12,
 ap.add_argument("--max-fwd", type=float, default=1.0, help="max forward speed m/s")
 ap.add_argument("--max-back", type=float, default=0.5, help="max backward speed m/s")
 ap.add_argument("--max-yaw", type=float, default=30.0, help="max yaw rate deg/s")
+ap.add_argument("--yaw-gain", type=float, default=60.0,
+                help="deg/s of turn per unit of offset (60: full --max-yaw once the face is halfway to the edge)")
+ap.add_argument("--rate", type=float, default=15.0,
+                help="max frames per second (a Pi 4 on 32-bit Pi OS manages ~15)")
 ap.add_argument("--use-vertical", action="store_true", help="also climb/descend to center the face")
 ap.add_argument("--max-vz", type=float, default=0.3)
 ap.add_argument("--thresh", type=float, default=0.6, help="face detector confidence")
 a = ap.parse_args()
+if not 1 <= a.rate <= 30:
+    raise SystemExit("--rate must be 1-30 frames per second.")
 
 W, H, DW, DH = 640, 480, 320, 240
 SX, SY = W / DW, H / DH
-RATE_HZ = 10
+RATE_HZ = a.rate
 
-# Gains (start gentle; tune in flight)
-K_YAW = math.radians(a.max_yaw)      # full yaw rate when face is at image edge
+# Gains (start gentle; tune in flight). Yaw: --yaw-gain deg/s per unit offset, capped at --max-yaw.
 K_FWD = 8.0                          # m/s per unit of face-size error
 K_VZ = a.max_vz
 DEADBAND_X, DEADBAND_SIZE, DEADBAND_Y = 0.08, 0.015, 0.15
@@ -130,8 +136,7 @@ try:
             ex = ((x + w / 2) - W / 2) / (W / 2)          # -1 (left) .. +1 (right)
             ey = ((y + h / 2) - H / 2) / (H / 2)          # -1 (top)  .. +1 (bottom)
             size_err = a.face_size - w / W                # + = too far, - = too close
-            if abs(ex) > DEADBAND_X:
-                yaw = clamp(K_YAW * ex, -K_YAW, K_YAW)
+            yaw = math.radians(aim.yaw_rate_deg(ex, a.yaw_gain, a.max_yaw, DEADBAND_X))
             if abs(size_err) > DEADBAND_SIZE and abs(ex) < 0.5:   # only move fwd/back when roughly centered
                 vx = clamp(K_FWD * size_err, -a.max_back, a.max_fwd)
             if a.use_vertical and abs(ey) > DEADBAND_Y:
