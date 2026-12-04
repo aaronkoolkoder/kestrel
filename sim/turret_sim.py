@@ -135,6 +135,26 @@ def publish_and_send(frame, *args, **kw):
     return _publish(frame, *args, **kw)
 
 
+class PiSpeed:
+    """Makes YOLO take as long as it does on a Raspberry Pi 4 (NCNN, 320 px: ~120 ms), so the
+    sim scores what the Pi can actually do, not what a laptop can. --laptop-speed turns it off."""
+
+    def __init__(self, cls, seconds):
+        self.cls, self.seconds = cls, seconds
+
+    def __call__(self, *args, **kw):
+        det = self.cls(*args, **kw)
+        inner, s = det.detect, self.seconds
+
+        def detect(frame):
+            t0 = time.time()
+            out = inner(frame)
+            time.sleep(max(0.0, s - (time.time() - t0)))
+            return out
+        det.detect = detect
+        return det
+
+
 camera.Camera = SimCamera
 pump.Pump = SimPump
 mjpeg.publish = publish_and_send   # turret.py calls this once per frame with the annotated image
@@ -153,6 +173,9 @@ sp.add_argument("--controller", default="p", choices=["p", "pi"],
                 help="p = Kestrel's own (default); pi = experimental P+I from sim/controllers.py")
 sp.add_argument("--ki", type=float, default=25.0, help="PI only: integral gain")
 sp.add_argument("--leak", type=float, default=0.3, help="PI only: I-term fade per second when centred")
+sp.add_argument("--laptop-speed", action="store_true",
+                help="run YOLO as fast as this computer can (default: slowed to Raspberry Pi 4 speed)")
+sp.add_argument("--pi-detect-s", type=float, default=0.12, help="seconds per YOLO frame on the Pi 4")
 sp.add_argument("--range-limit", action="store_true",
                 help="only fire when the person is within the sim's --spray-range (sets turret --min-height)")
 if "-h" in sys.argv[1:] or "--help" in sys.argv[1:]:
@@ -161,6 +184,11 @@ if "-h" in sys.argv[1:] or "--help" in sys.argv[1:]:
     print("\nturret.py options:")
 sim_opts, args = sp.parse_known_args(sys.argv[1:])
 no_fire = sim_opts.no_fire
+if not sim_opts.laptop_speed:
+    import detectors  # noqa: E402  (Kestrel's)
+    detectors.PersonDetector = PiSpeed(detectors.PersonDetector, sim_opts.pi_detect_s)
+    detectors.FaceDetector = PiSpeed(detectors.FaceDetector, sim_opts.pi_detect_s)
+    print(f"Pi 4 speed: YOLO takes {sim_opts.pi_detect_s * 1000:.0f} ms a frame (--laptop-speed to turn off)", flush=True)
 
 ctrl = controllers.make(sim_opts.controller, sim_opts.ki, sim_opts.leak)
 if ctrl is not None:

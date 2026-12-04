@@ -50,7 +50,7 @@ ap.add_argument("--follow", action="store_true",
                 help="turret.py is following (--follow): also score distance kept, and pass only if the "
                      "person is within spray range --range-pct %% of the time")
 ap.add_argument("--range-pct", type=float, default=60.0)
-ap.add_argument("--pass-pct", type=float, default=70.0, help="pass if the nearest visible person is within 5 deg this %% of the time")
+ap.add_argument("--pass-pct", type=float, default=85.0, help="pass if the nearest visible person is within 5 deg this %% of the time")
 a = ap.parse_args()
 
 
@@ -247,9 +247,13 @@ try:
         if not offboard:
             state["offboard_since"] = None
         nearest = min(gt, key=lambda g: g["dist"])
-        # score against the nearest person the camera can see; nobody in view = lost everyone
+        # score against the nearest person the camera can see; nobody in view = lost everyone.
+        # turret.py deliberately stays on its person unless someone is clearly nearer (box 1.3x
+        # bigger = ~1.14x nearer), so aiming at anyone about as near as the nearest counts too.
         visible = [g for g in gt if g["visible"]]
         target = min(visible, key=lambda g: g["dist"]) if visible else nearest
+        close = [g for g in visible if g["dist"] <= target["dist"] * 1.14]
+        target = min(close, key=lambda g: abs(g["offset_deg"])) if close else target
         if offboard and t0 - state["offboard_since"] > 5.0:       # 5 s to settle onto the target
             with lock:
                 state["errs"].append(abs(target["offset_deg"]))
@@ -275,7 +279,8 @@ try:
                 break
 
         if t0 - state["last_report"] > 5.0 and offboard:
-            log(f"tracking: {nearest['name']} {nearest['offset_deg']:+.1f} deg off centre, {nearest['dist']:.1f} m")
+            log(f"tracking: {nearest['name']} {nearest['offset_deg']:+.1f} deg off centre, {nearest['dist']:.1f} m"
+                f"   (drone at N {cam[0]:+.1f} E {cam[1]:+.1f}, {math.hypot(cam[0], cam[1]):.1f} m from home)")
             state["last_report"] = t0
         if a.timeout and state["scenario_t0"] is None and t0 - T0 > a.timeout:
             log(f"TIMEOUT: never reached OFFBOARD in {a.timeout:.0f} s (pilot: {pilot.state if pilot else 'manual'})")

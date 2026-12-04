@@ -30,6 +30,8 @@ def _add_gz_python():
             d = os.path.join(prefix or "", "lib", ver, sub)
             if os.path.isdir(os.path.join(d, "gz")) and d not in sys.path:
                 sys.path.append(d)
+    if os.path.isdir("/usr/lib/python3/dist-packages/gz") and "/usr/lib/python3/dist-packages" not in sys.path:
+        sys.path.append("/usr/lib/python3/dist-packages")      # Ubuntu / WSL2 (apt python3-gz-*)
     try:
         import gz.transport13  # noqa: F401
     except ImportError as e:

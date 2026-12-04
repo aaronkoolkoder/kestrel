@@ -27,6 +27,7 @@ class Vehicle:
         self.mode, self.armed = "?", False
         self.position = None          # (north, east, down) in metres, from LOCAL_POSITION_NED
         self.position_time = 0.0
+        self.velocity = (0.0, 0.0)    # (north, east) m/s, from LOCAL_POSITION_NED
         self.heading = None           # radians, from ATTITUDE yaw
         self.follow_mode = "OFFBOARD" if self.px4 else "GUIDED"
         threading.Thread(target=self._rx, daemon=True).start()
@@ -48,6 +49,7 @@ class Vehicle:
                 self.armed = bool(msg.base_mode & mav.MAV_MODE_FLAG_SAFETY_ARMED)
             elif kind == "LOCAL_POSITION_NED":
                 self.position = (msg.x, msg.y, msg.z)
+                self.velocity = (msg.vx, msg.vy)
                 self.position_time = time.time()
             elif kind == "ATTITUDE":
                 self.heading = msg.yaw

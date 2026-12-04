@@ -35,26 +35,37 @@ def bearing_rad(box_cx, image_w, focal):
     return math.atan((box_cx - image_w / 2) / focal)
 
 
+def box_cut_off(y, h, image_h, margin=0.03):
+    """True if the box touches the top or bottom of the image (within margin x height): the person's
+    head or feet are out of view, so their box is shorter than they are. YOLO boxes often stop a few
+    pixels short of the edge even when the feet are cut off, hence the margin."""
+    m = margin * image_h
+    return y <= m or y + h >= image_h - m
+
+
 def estimate_range(box_h_px, focal, person_h=PERSON_HEIGHT_M):
     """Rough distance (m) to a standing person from their box height.
     Off by ~20% for tall/short people; reads too far for someone sitting or crouching."""
     return person_h * focal / max(box_h_px, 1.0)
 
 
-def follow_speed(range_m, err, want_m=4.0, gain=1.0, max_fwd=1.5, max_back=0.7,
-                 deadband_m=0.3, clipped=False):
+def follow_speed(range_m, err, want_m=4.0, gain=1.0, max_fwd=1.5, max_back=1.2,
+                 deadband_m=0.3, clipped=False, person_speed=0.0):
     """Follow mode: forward speed in m/s (negative = back off) to keep the person want_m away.
       * no movement within +-deadband_m of want_m (no creeping back and forth)
       * slows down the further off-centre the person is (turn to face them first),
         stopping completely at +-0.5 offset, so it never flies off sideways
-      * clipped=True (box cut off by the top/bottom of the image): the range guess reads
-        too far, so never move closer, only back off or hold"""
+      * clipped=True (box cut off by the top/bottom of the image): the range guess is useless (from
+        above, the visible part of someone walking closer gets SHORTER as their feet leave the frame),
+        but it means they're close, so back away at max_back until the whole person is in view again
+      * person_speed (from RangeTracker): match a person walking away/toward us instead of trailing"""
     d = range_m - want_m
-    if abs(d) <= deadband_m:
-        return 0.0
-    v = gain * (d - math.copysign(deadband_m, d))
+    v = 0.0 if abs(d) <= deadband_m else gain * (d - math.copysign(deadband_m, d))
+    v += person_speed
     if clipped:
-        v = min(v, 0.0)
+        return -max_back
+    if abs(v) < 0.05:
+        return 0.0
     v *= max(0.0, 1.0 - abs(err) / 0.5)
     return clamp(v, -max_back, max_fwd)
 
@@ -70,6 +81,90 @@ def leash(vn, ve, n, e, home_n, home_e, radius):
     if out <= 0.0:
         return vn, ve
     return vn - out * dn / r, ve - out * de / r
+
+
+def _wrap_deg(a):
+    return (a + 180.0) % 360.0 - 180.0
+
+
+class YawTracker:
+    """Turn rate (deg/s, + = right) that keeps a moving person centred.
+
+    The P controller alone (yaw_rate_deg) only turns while the person is off-centre, so it always
+    trails someone walking: the error is what makes it turn. This uses the person's momentum:
+      * feed-forward: it measures how fast the person moves around the drone (drone heading +
+        where they are in the image) and turns at that rate too
+      * lead: it aims where they will be `lead` seconds from now (camera + YOLO + Pixhawk delay,
+        ~0.2 s on a Pi 4), not where the last frame saw them
+    Cheap: a few multiplications per frame.
+      ff        how much of the measured rate to use (0 = plain P controller, no prediction)
+      smooth    seconds of smoothing on the measured rate (YOLO boxes jitter)
+      hfov_deg  camera horizontal field of view (to turn degrees into image offset)
+    Needs the drone's heading; without one (dry run) it is the plain P controller.
+    Starts over when the target is lost or jumps (a different person)."""
+
+    def __init__(self, gain=40.0, max_rate=30.0, deadband=0.05, ff=1.0, smooth=0.3, lead=0.2,
+                 hfov_deg=54.0, jump_deg=15.0, clock=time.monotonic):
+        self.gain, self.max_rate, self.deadband = gain, max_rate, deadband
+        self.ff, self.smooth, self.lead, self.jump_deg, self.clock = ff, smooth, lead, jump_deg, clock
+        self.deg_to_err = 1.0 / (hfov_deg / 2)   # ~offset per degree (exact at the centre would be tan-based)
+        self.predicted_err = None      # where the person will be (offset) after `lead` s
+        self.reset()
+
+    def reset(self):
+        self.prev, self.t_prev, self.rate, self.n, self.out = None, 0.0, 0.0, 0, 0.0
+
+    def update(self, err, bearing_deg, heading_deg=None):
+        """err: offset from crosshair (-1..1). bearing_deg: person's angle off the camera centre
+        line. heading_deg: drone heading from the Pixhawk, or None."""
+        now = self.clock()
+        self.predicted_err = err
+        if heading_deg is None or self.ff <= 0:
+            self.reset()
+            return yaw_rate_deg(err, self.gain, self.max_rate, self.deadband)
+        world = heading_deg + bearing_deg
+        dt = now - self.t_prev
+        if self.prev is None or dt > 0.5 or dt <= 0 or abs(_wrap_deg(world - self.prev)) > self.jump_deg:
+            self.rate, self.n = 0.0, 0           # new or lost target: no history yet
+        else:
+            k = dt / (self.smooth + dt)
+            self.rate += k * (_wrap_deg(world - self.prev) / dt - self.rate)
+            self.n += 1
+        self.prev, self.t_prev = world, now
+        ff = self.ff * self.rate if self.n >= 2 else 0.0
+        # predict the offset `lead` s ahead: the person drifts across the image at their rate minus
+        # our own turn rate (what we commanded last frame)
+        if self.n >= 2:
+            self.predicted_err = err + (self.ff * self.rate - self.out) * self.lead * self.deg_to_err
+        p = yaw_rate_deg(self.predicted_err, self.gain, self.max_rate, self.deadband)
+        self.out = clamp(p + ff, -self.max_rate, self.max_rate)
+        return self.out
+
+
+class RangeTracker:
+    """Follow mode with momentum: how fast the person is walking toward (-) or away from (+)
+    the drone, from how their distance changes plus how fast the drone itself is moving.
+    update() returns that speed (m/s), smoothed; 0 until it has a few frames."""
+
+    def __init__(self, smooth=0.6, clock=time.monotonic):
+        self.smooth, self.clock = smooth, clock
+        self.reset()
+
+    def reset(self):
+        self.prev, self.t_prev, self.speed, self.n = None, 0.0, 0.0, 0
+
+    def update(self, range_m, own_fwd):
+        """range_m: distance guess this frame. own_fwd: the drone's actual speed toward them (m/s)."""
+        now = self.clock()
+        dt = now - self.t_prev
+        if self.prev is None or dt > 0.5 or dt <= 0 or abs(range_m - self.prev) > 2.0:
+            self.speed, self.n = 0.0, 0
+        else:
+            k = dt / (self.smooth + dt)
+            self.speed += k * ((range_m - self.prev) / dt + own_fwd - self.speed)
+            self.n += 1
+        self.prev, self.t_prev = range_m, now
+        return self.speed if self.n >= 3 else 0.0
 
 
 def _area(b):

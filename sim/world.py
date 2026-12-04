@@ -38,7 +38,7 @@ SCENARIOS = {
     "static": "One person standing still 6 m away (in spray range), 15 deg right of the start heading.",
     "walk": "One person 10 m away pacing left and right (+-35 deg, peak ~7 deg/s). Default.",
     "two": "Person A stands at 9 m; person B walks in from 16 m to 6 m. The turret should switch to B.",
-    "cross": "Two people walk across in front of the drone in opposite directions.",
+    "cross": "Two people walk back and forth across in front of the drone (11 m and 14 m), passing each other.",
     "orbit": "One person walks a full circle around the drone at 10 m (~6 deg/s). Hard mode.",
     "lead": "One person starts 9 m away and walks a loop up to 16 m from the start (1 m/s), "
             "pausing at the corners. Out of spray range unless the drone follows (--follow).",
@@ -82,8 +82,14 @@ def make_people(scenario):
                 Person("B", b_path, (40, 170, 230), (50, 50, 50), skin=(90, 120, 170), hair=(20, 20, 20))]
     if scenario == "cross":
         def walker(start_e, v, n):
+            """Walks 24 m across, turns around, walks back (start_e is one end)."""
             span = 24.0
-            return lambda t: (n, start_e + v * ((t % (span / abs(v)))))
+
+            def path(t):
+                d = (abs(v) * t) % (2 * span)
+                d = d if d < span else 2 * span - d
+                return n, start_e + (d if v > 0 else -d)
+            return path
         return [Person("A", walker(-12, 0.9, 11), (60, 60, 200), (90, 60, 40)),
                 Person("B", walker(12, -0.7, 14), (40, 170, 230), (50, 50, 50), skin=(90, 120, 170))]
     if scenario == "orbit":

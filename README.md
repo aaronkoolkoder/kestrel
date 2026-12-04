@@ -21,7 +21,7 @@ The kestrel is the bird that can hang still in the wind, lock onto one target, a
 | Pixhawk link + face follow | 🛠 code written, bench test next |
 | Turret mode (hover, turn to nearest person) | 🛠 code written; needs 64-bit Pi OS for person detection, then bench test |
 | Follow mode (`turret.py --follow`: fly after the person) | 🛠 passes in the simulator; bench test next |
-| Laptop simulator (`turret.py --sim`) | ✅ PX4 SITL + virtual or 3D Gazebo world, see [`sim/README.md`](sim/README.md) |
+| Laptop simulator (`turret.py --sim`) | ✅ PX4 SITL + 3D Gazebo world (Mac tested; Windows via WSL2 untested), see [`sim/README.md`](sim/README.md) |
 
 ## Hardware
 - Raspberry Pi 4B running Raspberry Pi OS Bookworm (32-bit)
@@ -78,7 +78,7 @@ python3 flight/face_follow.py --dry-run --flip --target Aaron
 ```
 
 ## Turret mode (water gun)
-The drone holds its spot (Position hold from GPS, so **outdoors only**) and only turns (yaw) to keep the nearest person (biggest box) on the crosshair. It stays locked on that person and only switches when someone else's box is clearly bigger (`--switch-ratio`, default 1.3x), so two people at about the same distance don't make it twitch back and forth. When the person stays within ±5% of the crosshair for 5 frames in a row, it fires a 0.3 s burst. After that it waits 1.5 s and stops after 20 bursts.
+The drone holds its spot (Position hold from GPS, so **outdoors only**) and only turns (yaw) to keep the nearest person (biggest box) on the crosshair. It stays locked on that person and only switches when someone else's box is clearly bigger (`--switch-ratio`, default 1.3x), so two people at about the same distance don't make it twitch back and forth. It uses the person's momentum: it turns at the rate they're walking around the drone and aims 0.2 s ahead of them, the camera-to-motor delay on a Pi (`--yaw-ff`, `--lead`). When the predicted position stays within ±5% of the crosshair for 5 frames in a row, it fires a 0.3 s burst. After that it waits 1.5 s and stops after 20 bursts.
 
 Person detection needs **64-bit Pi OS** (Ultralytics/PyTorch don't run on 32-bit). On 32-bit, use `--detect face`.
 ```bash
@@ -113,12 +113,11 @@ python3 flight/turret.py --device /dev/ttyAMA0 --flip --follow         # after s
 ## Simulator (laptop, no drone)
 Runs this `turret.py`, unchanged, against simulated PX4 firmware and a virtual camera full of walking people, then prints PASS/FAIL. It always uses the code as it is in your checkout, uncommitted edits included.
 ```bash
-sim/setup_mac.sh                                  # once (Mac): PX4 + Python packages, ~10 min
-python3 flight/turret.py --sim walk               # turret mode
+sim/setup_mac.sh && sim/setup_gazebo.sh           # once on a Mac; Ubuntu / Windows (WSL2): sim/setup_linux.sh
+python3 flight/turret.py --sim walk               # turret mode, in a 3D Gazebo world
 python3 flight/turret.py --sim lead --follow      # follow mode; any turret.py option works with --sim
-python3 flight/turret.py --sim walk --gazebo      # 3D world (sim/setup_gazebo.sh once first)
 ```
-Scenarios, scoring and the Gazebo setup: [`sim/README.md`](sim/README.md).
+It runs `turret.py` at Raspberry Pi 4 speed. Scenarios, scoring, Windows setup: [`sim/README.md`](sim/README.md).
 
 **Pump wiring** (logic-level MOSFET such as IRLB8721; legs Gate, Drain, Source with the text facing you):
 

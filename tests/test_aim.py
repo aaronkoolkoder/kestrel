@@ -68,6 +68,11 @@ class TestFollow(unittest.TestCase):
         self.assertAlmostEqual(math.degrees(aim.bearing_rad(640, 640, f)), 27.0)
         self.assertLess(aim.bearing_rad(100, 640, f), 0.0)
 
+    def test_box_cut_off(self):
+        self.assertTrue(aim.box_cut_off(100, 375, 480))     # feet 5 px from the bottom edge
+        self.assertTrue(aim.box_cut_off(3, 200, 480))       # head at the top
+        self.assertFalse(aim.box_cut_off(100, 200, 480))
+
     def test_holds_near_wanted_distance(self):
         self.assertEqual(aim.follow_speed(4.25, 0.0, want_m=4.0), 0.0)
         self.assertEqual(aim.follow_speed(3.75, 0.0, want_m=4.0), 0.0)
@@ -78,16 +83,20 @@ class TestFollow(unittest.TestCase):
 
     def test_speed_limits(self):
         self.assertEqual(aim.follow_speed(50.0, 0.0, max_fwd=1.5), 1.5)
-        self.assertEqual(aim.follow_speed(0.5, 0.0, max_back=0.7), -0.7)
+        self.assertEqual(aim.follow_speed(0.5, 0.0, max_back=1.2), -1.2)
 
     def test_turns_before_moving(self):
         centred = aim.follow_speed(8.0, 0.0)
         self.assertLess(aim.follow_speed(8.0, 0.3), centred)
         self.assertEqual(aim.follow_speed(8.0, 0.6), 0.0)  # person off to the side: turn only
 
-    def test_clipped_box_never_approaches(self):
-        self.assertEqual(aim.follow_speed(8.0, 0.0, clipped=True), 0.0)
-        self.assertLess(aim.follow_speed(2.0, 0.0, clipped=True), 0.0)
+    def test_clipped_box_backs_off(self):
+        self.assertEqual(aim.follow_speed(8.0, 0.0, clipped=True, max_back=1.2), -1.2)   # closer than it looks
+        self.assertEqual(aim.follow_speed(2.0, 0.0, clipped=True, max_back=1.2), -1.2)
+
+    def test_matches_walking_speed(self):
+        self.assertAlmostEqual(aim.follow_speed(4.0, 0.0, person_speed=1.0), 1.0)    # walking away
+        self.assertAlmostEqual(aim.follow_speed(4.0, 0.0, person_speed=-1.0), -1.0)  # walking at us
 
     def test_leash(self):
         self.assertEqual(aim.leash(1.0, 0.0, 5.0, 0.0, 0.0, 0.0, 20.0), (1.0, 0.0))    # inside
@@ -96,6 +105,42 @@ class TestFollow(unittest.TestCase):
         vn, ve = aim.leash(1.0, 1.0, 20.0, 0.0, 0.0, 0.0, 20.0)                        # slides along the edge
         self.assertAlmostEqual(vn, 0.0)
         self.assertAlmostEqual(ve, 1.0)
+
+
+class TestYawTracker(unittest.TestCase):
+    def setUp(self):
+        self.clk = FakeClock()
+        self.yt = aim.YawTracker(clock=self.clk)
+
+    def step(self, err, bearing, heading, dt=0.1):
+        self.clk.t += dt
+        return self.yt.update(err, bearing, heading)
+
+    def test_no_heading_is_plain_p(self):
+        self.assertEqual(self.yt.update(0.5, 13.0, None), aim.yaw_rate_deg(0.5))
+
+    def test_learns_walking_rate(self):
+        # person moving around the drone at 10 deg/s, drone not turning, person centred
+        out = [self.step(0.0, 0.0 + 1.0 * i, 0.0) for i in range(30)]
+        self.assertAlmostEqual(out[-1], 10.0, delta=0.5)
+
+    def test_still_person_no_turn(self):
+        out = [self.step(0.0, 0.0, 90.0) for _ in range(20)]
+        self.assertEqual(out[-1], 0.0)
+
+    def test_drone_turning_toward_still_person(self):
+        # drone turns right 10 deg/s, person drifts left in the image by the same: world bearing fixed
+        out = [self.step(0.0, -1.0 * i, 1.0 * i) for i in range(20)]
+        self.assertAlmostEqual(out[-1], 0.0, delta=0.01)
+
+    def test_jump_resets(self):
+        for i in range(20):
+            self.step(0.0, 1.0 * i, 0.0)
+        self.assertEqual(self.step(0.0, 60.0, 0.0), 0.0)    # different person: start over
+
+    def test_limit(self):
+        out = [self.step(0.0, 10.0 * i, 0.0) for i in range(30)]
+        self.assertLessEqual(max(out), 30.0)
 
 
 class TestFireRule(unittest.TestCase):

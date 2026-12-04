@@ -7,13 +7,16 @@ SAFETY DESIGN
   * The pilot takes off in Position mode, then flips the RC mode switch to OFFBOARD.
     Only then does PX4 obey: it holds the spot where Offboard started and only turns (yaw).
     Flip back to Position (or move the sticks) to take control back instantly.
-  * --follow: also flies forward/back (default max 1.5 m/s forward, 0.7 m/s back) to keep the
+  * --follow: also flies forward/back (default max 1.5 m/s forward, 1.2 m/s back) to keep the
     person about --follow-dist metres (default 4) away. Holds the height it had when Offboard
     started, only moves once roughly facing the person, and never goes more than --leash metres
     (default 15) from where Offboard started. Distance is guessed from box height, so someone
     sitting or crouching looks further away than they are: keep --follow-dist generous.
-    It never moves closer while the person's head or feet are cut off by the image edge, so
-    hover low (~2 m): from 3 m up, feet leave a 5-deg-tilted OV5647's view at ~6.5 m.
+    While the person's head or feet are cut off by the image edge it backs away at --max-back
+    (they're close, and the distance guess is useless then) until the whole person is in view,
+    so it settles where they just fit. Hover low (~2 m) or tilt the camera down: from 3 m up,
+    feet leave a 5-deg-tilted OV5647's view at ~6.5 m and it would hang back that far. Backing up is blind (the camera faces forward):
+    keep the space behind the drone clear.
   * No person in view -> hold still, no turning. With --follow: stop where it is, but keep
     turning the way they went for up to --search-time s (default 2) to find them again after
     they walk past close by; then hold still.
@@ -75,6 +78,11 @@ g = ap.add_argument_group("aiming")
 g.add_argument("--yaw-gain", type=float, default=40.0, help="deg/s of turn per unit of offset")
 g.add_argument("--max-yaw", type=float, default=30.0, help="max yaw rate deg/s")
 g.add_argument("--deadband", type=float, default=0.05, help="no turning inside +-this offset")
+g.add_argument("--yaw-ff", type=float, default=1.0,
+               help="feed-forward: also turn at the rate the person moves around the drone, so it doesn't "
+                    "trail someone walking (0 = off; needs the Pixhawk's heading)")
+g.add_argument("--lead", type=float, default=0.2,
+               help="aim (and fire) where the person will be this many s ahead: camera + YOLO + Pixhawk delay")
 g.add_argument("--switch-ratio", type=float, default=1.3,
                help="switch to another person only if their box is this many times bigger (nearer)")
 g.add_argument("--aim-x", type=float, default=0.0, help="crosshair shift left/right (-1..1), from spray tests")
@@ -84,7 +92,8 @@ g.add_argument("--follow", action="store_true", help="also fly toward/away from 
 g.add_argument("--follow-dist", type=float, default=4.0, help="metres to keep from the person (inside spray range)")
 g.add_argument("--follow-gain", type=float, default=1.0, help="m/s of speed per metre too far/close")
 g.add_argument("--max-speed", type=float, default=1.5, help="max forward speed m/s")
-g.add_argument("--max-back", type=float, default=0.7, help="max backing-off speed m/s")
+g.add_argument("--max-back", type=float, default=1.2,
+               help="max backing-off speed m/s (people walk at ~1-1.4; slower and they walk under the drone)")
 g.add_argument("--leash", type=float, default=15.0, help="never go further than this from where Offboard started, m")
 g.add_argument("--search-time", type=float, default=2.0,
                help="after losing the person, keep turning the way they went for this long, s (0 = off)")
@@ -127,6 +136,8 @@ cam = Camera(a.width, a.height, flip=a.flip, source=a.source)
 print(f"Camera: {cam.kind}", flush=True)
 rule = aim.FireRule(a.tolerance, a.lock_frames, a.min_height, a.cooldown, a.max_bursts)
 focal = aim.focal_px(a.width, a.hfov)
+tracker = aim.YawTracker(a.yaw_gain, a.max_yaw, a.deadband, a.yaw_ff, lead=a.lead, hfov_deg=a.hfov)
+walker = aim.RangeTracker()     # --follow: is the person walking toward/away from us, and how fast
 if a.follow:
     print(f"Follow: keep {a.follow_dist:.1f} m from the person, max {a.max_speed:.1f} m/s, "
           f"leash {a.leash:.0f} m", flush=True)
@@ -154,7 +165,7 @@ def draw(frame, tgt, err, yaw_deg, status, firing, rng=None, fwd=0.0):
         f"lost: searching, yaw {yaw_deg:+.0f} deg/s" if yaw_deg else "no target -> hold"
     if a.follow and rng is not None:
         bottom += f"  ~{rng:.1f} m  fwd {fwd:+.1f} m/s"
-        if tgt[1] <= 2 or tgt[1] + tgt[3] >= H - 2:
+        if aim.box_cut_off(tgt[1], tgt[3], H):
             bottom += "  (cut off: no closer)"
     cv2.putText(frame, bottom, (8, H - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
     if firing:
@@ -183,16 +194,25 @@ try:
         if tgt is not None:
             x, y, w, h = tgt[:4]
             err = aim.offset(x + w / 2, W, a.aim_x)
-            yaw_deg = aim.yaw_rate_deg(err, a.yaw_gain, a.max_yaw, a.deadband)
+            bearing = aim.bearing_rad(x + w / 2, W, focal)
+            heading = math.degrees(vehicle.heading) if vehicle and vehicle.heading is not None else None
+            yaw_deg = tracker.update(err, math.degrees(bearing), heading)
             if a.follow:
                 rng = aim.estimate_range(h, focal)
-                bearing = aim.bearing_rad(x + w / 2, W, focal)
-                clipped = y <= 2 or y + h >= H - 2      # head or feet cut off: range guess unreliable
+                clipped = aim.box_cut_off(y, h, H)      # head or feet cut off: range guess unreliable
+                # how fast the drone is really flying toward them (Pixhawk's velocity, not what we asked for:
+                # the leash or acceleration can make those differ)
+                own = 0.0
+                if vehicle and vehicle.heading is not None:
+                    c = vehicle.heading + bearing
+                    own = vehicle.velocity[0] * math.cos(c) + vehicle.velocity[1] * math.sin(c)
+                person_speed = 0.0 if clipped else walker.update(rng, own)
                 fwd = aim.follow_speed(rng, err, a.follow_dist, a.follow_gain, a.max_speed, a.max_back,
-                                       clipped=clipped)
+                                       clipped=clipped, person_speed=person_speed)
                 last_seen, last_yaw = t0, yaw_deg
         elif a.follow and t0 - last_seen < a.search_time:
-            yaw_deg = last_yaw      # just lost them (walked past?): keep turning their way, don't move
+            # just lost them (walked past?): keep turning their way, at least 20 deg/s, don't move
+            yaw_deg = math.copysign(min(max(abs(last_yaw), 20.0), a.max_yaw), last_yaw) if last_yaw else 0.0
 
         # --- supervisor: may the pump fire? ---
         if vehicle:
@@ -202,7 +222,8 @@ try:
             in_ctrl = False
             allowed = a.fire
         h_frac = tgt[3] / H if tgt is not None else 0.0
-        if rule.update(err, h_frac, allowed):
+        aim_err = tracker.predicted_err if tgt is not None else None   # fire where they're about to be
+        if rule.update(aim_err, h_frac, allowed):
             pump.burst(a.burst)
         firing = bool(pump and pump.busy())
 

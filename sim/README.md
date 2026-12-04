@@ -1,12 +1,30 @@
 # Kestrel simulator
 
-Test turret mode and follow mode on a laptop, with no drone, Pi or camera plugged in. It runs this repo's real `flight/turret.py`, exactly as it is on disk (uncommitted edits included), flying a simulated PX4 drone and watching a virtual camera that shows people walking around.
+Test turret mode and follow mode on a laptop, with no drone, Pi or camera plugged in. It runs this repo's real `flight/turret.py`, exactly as it is on disk (uncommitted edits included), flying a simulated PX4 drone in a 3D Gazebo world (sunlight, trees, 3D people) and feeding it the drone camera's view.
 
 ```bash
-sim/setup_mac.sh                                # once: PX4 + Python packages, ~10 min
+sim/setup_mac.sh && sim/setup_gazebo.sh         # once on a Mac (~20 min). Linux / Windows: see below
 python3 flight/turret.py --sim walk             # turret mode in the sim, 40 s, prints PASS/FAIL
 python3 flight/turret.py --sim lead --follow    # follow mode: the drone flies after the person
+python3 flight/turret.py --sim lead --follow --gz-gui   # also open Gazebo's 3D window to look around
 ```
+
+`turret.py` runs at **Raspberry Pi 4 speed** in the sim (YOLO slowed to ~120 ms a frame, like NCNN at 320 px on a Pi 4), so a PASS here means the Pi can keep up. `--laptop-speed` turns that off.
+
+## Windows (WSL2) and Linux
+
+PX4's simulator doesn't run natively on Windows, so on Windows it runs in WSL2 (Ubuntu inside Windows 11, which shows Linux windows on the Windows desktop).
+
+```powershell
+wsl --install -d Ubuntu-24.04        # once, PowerShell as admin, then restart
+```
+Then in the Ubuntu terminal (on plain Ubuntu 22.04/24.04, start here):
+```bash
+git clone https://github.com/aaronkoolkoder/kestrel.git ~/kestrel   # inside WSL, not /mnt/c (much faster)
+~/kestrel/sim/setup_linux.sh         # once, ~20 min: PX4, Gazebo Harmonic, Python packages
+cd ~/kestrel && python3 flight/turret.py --sim walk
+```
+From a Windows terminal, `python flight\turret.py --sim walk` in a Windows checkout hands over to WSL by itself (it runs `sim/run.py` inside WSL on the same folder; set up that folder with `setup_linux.sh` first). **Not tested on Windows or Linux yet**; it has only been run on a Mac. If Gazebo's rendering fails under WSL, `--drawn` uses the flat world.
 
 `flight/turret.py --sim SCENARIO` hands over to `sim/run.py`, which starts everything and runs `turret.py` with every other option you gave it. `python3 sim/run.py ...` does the same thing.
 
@@ -28,7 +46,7 @@ A window opens while it runs. It shows turret.py's own view (boxes, crosshair, s
 python3 sim/run.py walk                      # scenario (default walk)
 python3 sim/run.py all --time 30             # every scenario in a row, 30 s each
 python3 sim/run.py lead --follow --follow-dist 3 --max-speed 1   # any turret.py option goes through
-python3 sim/run.py walk --gazebo             # 3D world (see below)
+python3 sim/run.py walk --drawn              # quick flat world instead of Gazebo (nothing to install)
 python3 sim/run.py walk --hfov 102           # Camera Module 3 Wide (sim camera + turret's distance guess)
 python3 sim/run.py walk --spray-range 5      # how far the water reaches (default 7 m)
 python3 sim/run.py walk --alt 2.5            # hover height (default 3 m, 2 m with --follow)
@@ -47,21 +65,22 @@ Logs go to `sim/logs/<scenario>-{px4,sim,turret,gazebo}.log`.
 | `orbit` | One person walks a full circle at 10 m | Continuous turning, hard mode |
 | `lead` | One person starts 9 m away and walks a loop up to 17 m out, pausing at corners | Follow mode: out of spray range unless the drone follows |
 
-**PASS** means the nearest person in view stays within 5 deg of the camera centre at least 70% of the time. With `--follow` they must also be within spray range at least 60% of the time. The first 5 s in Offboard don't count. The summary also reports bursts fired and hits, and with `--follow` how far the drone kept from the person.
+**PASS** means the person being aimed at (the nearest in view, or anyone about as near) stays within 5 deg of the camera centre at least 85% of the time. With `--follow` they must also be within spray range at least 60% of the time. The first 5 s in Offboard don't count. The summary also reports bursts fired and hits, and with `--follow` how far the drone kept from the person.
 
 ## Follow mode
 
 `turret.py --follow` flies toward or away from the person to keep them about 4 m away (`--follow-dist`), as well as turning to face them. It guesses distance from the height of the person's box. It flies straight at where the person is in the image, holds the height it had when Offboard started, and never goes more than 15 m (`--leash`) from where Offboard started. It won't move closer while the person's head or feet are cut off by the image edge, because the distance guess is too far then. That is why the sim hovers at 2 m when following: from 3 m, feet leave the camera's view at about 6.5 m.
 
-## Gazebo mode (3D world)
+## Aiming with prediction
 
-The default world is drawn with OpenCV: quick, nothing to install, but cartoonish. Gazebo mode swaps it for a real 3D scene: sunlight and shadows, sky, trees and realistic 3D people. The drone is PX4's x500 flying in Gazebo's physics, carrying a camera set up like the OV5647 (54 deg, 640x480, tilted 5 deg down). The scenarios, scoring, window and `turret.py` are all the same.
+`turret.py` uses the person's momentum (`vision/aim.py`, `YawTracker` and `RangeTracker`), all cheap enough for a Pi:
+- **Feed-forward:** it measures how fast the person is moving around the drone and turns at that rate, so it doesn't trail someone walking (`--yaw-ff`, 0 = off).
+- **Lead:** it aims and fires where the person will be 0.2 s from now, the camera + YOLO + Pixhawk delay (`--lead`).
+- **Follow:** it measures whether the person walks toward or away from it and matches their speed instead of lagging behind.
 
-```bash
-sim/setup_gazebo.sh                          # once, after setup_mac.sh: Gazebo Harmonic + PX4 with the Gazebo bridge
-python3 flight/turret.py --sim walk --gazebo
-python3 sim/run.py walk --gazebo --gz-gui    # also open Gazebo's own window (fly the camera around the scene)
-```
+## Gazebo (3D world)
+
+Gazebo is the default whenever it's installed. The drone is PX4's x500 flying in Gazebo's physics, carrying a camera set up like the OV5647 (54 deg, 640x480, tilted 5 deg down). `--drawn` swaps in a flat OpenCV-drawn world instead: quicker, nothing to install, but cartoonish.
 
 The first run downloads the tree and people models (internet needed once, then cached).
 
@@ -119,4 +138,5 @@ Once a fix wins, move it into `vision/aim.py` and add a test in `tests/test_aim.
 | `controllers.py` | Experimental aiming controllers (`--controller pi`) |
 | `compare.sh` | turret.py with two sets of options, every scenario, one table |
 | `px4.sh` | Starts PX4 SITL (SIH physics, home = University of Waterloo; `GAZEBO=1` for Gazebo) |
-| `setup_mac.sh`, `setup_gazebo.sh` | One-time setup. They download into `sim/px4/` and `sim/.venv/` (not committed) |
+| `setup_mac.sh`, `setup_gazebo.sh` | One-time setup on a Mac. They download into `sim/px4/` and `sim/.venv/` (not committed) |
+| `setup_linux.sh` | One-time setup on Ubuntu or Windows WSL2, Gazebo included |
