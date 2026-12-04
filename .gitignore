@@ -21,3 +21,6 @@ faces_db.npz
 *.pt
 yolo11n_ncnn_model/
 *.mp4
+
+# simulation logs (sim/run_sim.py)
+sim/out/
