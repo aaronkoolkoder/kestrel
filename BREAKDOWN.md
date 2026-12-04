@@ -35,7 +35,7 @@ The drone carries a Raspberry Pi with a camera. The Pi **recognizes a specific p
 
 | What the camera sees | What the drone does |
 |---|---|
-| Face is **left or right** of center | **Turns** (yaws) toward it, up to 30°/s |
+| Face is **left or right** of center | **Turns** (yaws) toward it, up to 45°/s |
 | Face looks **small** (person far away) | Flies **forward**, up to 1 m/s |
 | Face looks **big** (person too close) | **Backs off**, up to 0.5 m/s |
 | Face is centered and the right size | Holds position |

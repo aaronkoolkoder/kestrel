@@ -7,7 +7,7 @@ SAFETY DESIGN
       ArduPilot: GUIDED      PX4: OFFBOARD
     Only in that mode does the autopilot obey these commands. Flip back to
     Loiter/Position (or your usual mode) at any time to take control back instantly.
-  * Commands are slow velocity requests (default max 1 m/s forward, 30 deg/s yaw).
+  * Commands are slow velocity requests (default max 1 m/s forward, 45 deg/s yaw).
     It holds altitude unless --use-vertical is given.
   * No target in view -> commands zero velocity (hover).
   * Camera stops giving frames (3 s) -> sends hover, exits. PX4 then leaves Offboard
@@ -46,9 +46,9 @@ ap.add_argument("--face-size", type=float, default=0.12,
                 help="desired face width as fraction of image (bigger = follows closer)")
 ap.add_argument("--max-fwd", type=float, default=1.0, help="max forward speed m/s")
 ap.add_argument("--max-back", type=float, default=0.5, help="max backward speed m/s")
-ap.add_argument("--max-yaw", type=float, default=30.0, help="max yaw rate deg/s")
-ap.add_argument("--yaw-gain", type=float, default=60.0,
-                help="deg/s of turn per unit of offset (60: full --max-yaw once the face is halfway to the edge)")
+ap.add_argument("--max-yaw", type=float, default=45.0, help="max yaw rate deg/s")
+ap.add_argument("--yaw-gain", type=float, default=90.0,
+                help="deg/s of turn per unit of offset (90: full 45 deg/s once the face is halfway to the edge)")
 ap.add_argument("--rate", type=float, default=15.0,
                 help="max frames per second (a Pi 4 on 32-bit Pi OS manages ~15)")
 ap.add_argument("--use-vertical", action="store_true", help="also climb/descend to center the face")
