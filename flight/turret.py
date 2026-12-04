@@ -82,6 +82,8 @@ g.add_argument("--lock-frames", type=int,
 g.add_argument("--tolerance", type=float, default=0.05, help="'centred' = within +-this offset")
 g.add_argument("--min-height", type=float, default=0.0,
                help="fire only if the person's box is at least this fraction of image height (range limit)")
+g.add_argument("--max-range", type=float, default=5.0,
+               help="face mode: fire only at faces estimated at most this many metres away (0 = no limit)")
 g.add_argument("--cooldown", type=float, default=1.5, help="seconds between bursts")
 g.add_argument("--max-bursts", type=int, default=20, help="bursts per run (tank size)")
 g = ap.add_argument_group("testing")
@@ -185,7 +187,9 @@ try:
             in_ctrl = False
             allowed = a.fire
         h_frac = tgt[3] / H if tgt is not None else 0.0
-        if rule.update(err, h_frac, allowed):
+        dist = aim.face_distance(tgt[2] / W, a.hfov) if tgt is not None and a.detect == "face" else None
+        in_range = not a.max_range or dist is None or dist <= a.max_range
+        if rule.update(err, h_frac, allowed, in_range):
             pump.burst(a.burst)
         firing = bool(pump and pump.busy())
 
@@ -213,6 +217,8 @@ try:
         now = time.time()
         fps = 0.9 * fps + 0.1 / max(now - t_prev, 1e-3)
         t_prev = now
+        if dist is not None:
+            status += f"  {dist:.1f} m" + ("" if in_range else " (too far)")
         draw(frame, tgt, err or 0.0, yaw_deg, status, firing)
         if a.port:
             mjpeg.publish(frame)

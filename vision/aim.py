@@ -123,6 +123,7 @@ class FireRule:
       * allowed is True (the caller's safety gate: --fire given, OFFBOARD, armed...)
       * the target has been within +-tolerance of the crosshair for `frames` frames in a row
       * the target box is at least `min_height` of the image height (close enough to hit)
+      * in_range is True (the caller's distance check, e.g. turret.py --max-range)
       * `cooldown` seconds have passed since the last burst
       * fewer than `max_bursts` bursts so far (tank has limited water)
     """
@@ -136,10 +137,10 @@ class FireRule:
         self.bursts = 0
         self.last_fire = -1e9
 
-    def update(self, err, box_height_frac, allowed):
+    def update(self, err, box_height_frac, allowed, in_range=True):
         """Call once per frame. err=None means no target. Returns True if it should fire now."""
         on_target = (err is not None and abs(err) <= self.tolerance
-                     and box_height_frac >= self.min_height)
+                     and box_height_frac >= self.min_height and in_range)
         self.streak = self.streak + 1 if on_target else 0
         if not allowed or self.streak < self.frames:
             return False

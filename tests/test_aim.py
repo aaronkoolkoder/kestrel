@@ -91,6 +91,12 @@ class TestFireRule(unittest.TestCase):
         self.assertFalse(rule.update(0.0, 0.2, True))   # too far away
         self.assertTrue(rule.update(0.0, 0.4, True))
 
+    def test_out_of_range_never_fires(self):
+        # Too far (--max-range): no burst, and the lock streak starts again once in range.
+        self.assertFalse(any(self.rule.update(0.0, 0.5, True, in_range=False) for _ in range(10)))
+        self.assertEqual([self.rule.update(0.0, 0.5, True, in_range=True) for _ in range(3)],
+                         [False, False, True])
+
 
 class TestGeometry(unittest.TestCase):
     def test_bearing(self):
