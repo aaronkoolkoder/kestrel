@@ -34,6 +34,8 @@ flight/     talking to the Pixhawk and the pump: face follow + turret mode
 firmware/   code/config that runs on other boards: Arduino sketch, PX4 parameter files
 tests/      hardware checks and unit tests
 scripts/    one-time Pi setup (packages, USB-C networking)
+sim/        closed-loop PX4 SITL simulation of turret.py / face_follow.py
+docs/       wiring diagram
 ```
 Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/turret.py`.
 
@@ -62,6 +64,7 @@ Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/
 | **scripts/** | |
 | `scripts/setup.sh` | Installs the Pi packages (needs internet) |
 | `scripts/usbnet.sh` | One-time boot script: lets a Mac control the Pi over a single USB-C cable, no Wi-Fi |
+| `docs/pi-wiring.webp` | Wiring diagram for the Pi header (see [Wiring](#wiring-pi-header)) |
 | `BREAKDOWN.md` | Plain-English guide to the project + the PX4 setup for teammates |
 
 ## Quick start (on the Pi)
@@ -110,7 +113,7 @@ sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumb
 - Laptop/simulator test: `--source video.mp4` instead of the camera, and `--device udpin:0.0.0.0:14540` for PX4 SITL.
 - **Closed-loop simulation:** `sim/run_sim.py` flies the real `turret.py` / `face_follow.py` in PX4 SITL (Gazebo x500) with a virtual camera and face detector timed like the Pi (simulated people walk, jog, run; camera stalls). `python3 sim/analyze.py` writes plots and a summary to `sim/out/`. See the top of `sim/run_sim.py` for how to start PX4.
 
-**Pump wiring** (logic-level MOSFET such as IRLB8721; legs Gate, Drain, Source with the text facing you):
+**Pump wiring** (see the [wiring diagram](#wiring-pi-header) below; logic-level MOSFET such as IRLB8721 or IRLZ44N; legs Gate, Drain, Source with the text facing you):
 
 | From | To |
 |---|---|
@@ -121,9 +124,23 @@ sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumb
 | pump battery + | pump + (never to the Pi) |
 | Schottky diode | across the pump, stripe toward + |
 
-IRF520 parts and modules won't switch from 3.3 V. Don't use them.
+IRF520 parts and modules won't switch from 3.3 V. Don't use them. An IRLZ44N works but is only partly on at 3.3 V, so it runs warmer: fine for a small pump in short bursts; if it gets too hot to touch, use an IRLB8721 or add a heatsink. The SD103B diode suits a small pump; for a bigger one use a 1N5819 or SS34.
 
-## Wiring: Pixhawk TELEM2 → Pi
+## Wiring (Pi header)
+![Raspberry Pi wiring: UBEC, fan, Pixhawk TELEM2 and the water pump](docs/pi-wiring.webp)
+
+| Pi pins | Goes to |
+|---|---|
+| 2 (5 V), 14 (GND) | UBEC 5 V out from the drone battery: powers the Pi |
+| 4 (5 V), 9 (GND) | 30 mm fan |
+| 6 (GND), 8 (TX), 10 (RX) | Pixhawk TELEM2 (below) |
+| 12 (GPIO18), 20 (GND) | pump MOSFET (above) |
+
+Pin 1 is the corner pin at the SD-card end; even pins are the row along the board edge.
+- Powering through pin 2 skips the Pi's own fuse: use a good 5-5.2 V UBEC rated 3 A or more, and **never plug in USB-C power at the same time**.
+- Run the pump current on thick wires straight from the MOSFET source to the pump battery −; the wire to Pi pin 20 only joins the grounds and can be thin.
+
+### Pixhawk TELEM2 → Pi
 | TELEM2 | Pi 4 |
 |---|---|
 | pin 2 TX | pin 10 (GPIO15 RX) |
