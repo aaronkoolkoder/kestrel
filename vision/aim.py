@@ -37,6 +37,11 @@ def bearing_deg(err, hfov_deg=HFOV_DEG):
     return math.degrees(math.atan(err * math.tan(math.radians(hfov_deg) / 2)))
 
 
+def face_frac(dist, hfov_deg=HFOV_DEG, face_w=FACE_WIDTH_M):
+    """Width of a face `dist` m away, as a fraction of the image width (undoes face_distance)."""
+    return face_w / (2 * dist * math.tan(math.radians(hfov_deg) / 2))
+
+
 def face_distance(face_frac, hfov_deg=HFOV_DEG, face_w=FACE_WIDTH_M):
     """Face box width as a fraction of image width -> distance to the face in metres.
     (0.12 -> 1.3 m, 0.06 -> 2.7 m, 0.03 -> 5.3 m with the OV5647.)"""

@@ -109,6 +109,13 @@ class TestGeometry(unittest.TestCase):
         self.assertAlmostEqual(aim.face_distance(0.03, 53.5), 5.29, places=2)
 
 
+class TestFaceFrac(unittest.TestCase):
+    def test_undoes_face_distance(self):
+        for d in (0.5, 2.0, 5.0):
+            self.assertAlmostEqual(aim.face_distance(aim.face_frac(d)), d)
+        self.assertAlmostEqual(aim.face_frac(0.5, 90.0), 0.16)
+
+
 class TestHeadingTracker(unittest.TestCase):
     def tracker(self, **kw):
         return aim.HeadingTracker(gain=2.0, max_rate=45.0, deadband=0.5, search=1.5, **kw)

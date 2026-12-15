@@ -113,6 +113,49 @@ class TestFaceFinder(unittest.TestCase):
         ff.find(frame_with())
         self.assertEqual(ff.last_pass, "full")
 
+    def test_new_far_face_is_found(self):
+        # 14 px faces nobody is tracking yet: too small in the shrunk frame, wherever they are.
+        for x, y in ((310, 230), (20, 240), (600, 235), (153, 235), (300, 20), (12, 440), (610, 10)):
+            ff, img, seen = FaceFinder(FakeYuNet()), frame_with((x, y, 14, 17)), None
+            for i in range(1, 60):
+                dets = ff.find(img)
+                if dets:
+                    seen = i
+                    break
+                ff.focus(None)
+            self.assertIsNotNone(seen, (x, y))
+            np.testing.assert_allclose(dets[0][:4], (x, y, 14, 17), atol=1)
+            if 130 < y < 340:
+                self.assertLessEqual(seen, 8, (x, y))      # level with the camera: within ~0.5 s
+
+    def test_near_faces_still_checked_while_searching(self):
+        ff, passes = FaceFinder(FakeYuNet()), []
+        for _ in range(6):
+            ff.find(frame_with())
+            ff.focus(None)
+            passes.append(ff.last_pass)
+        self.assertEqual(passes, ["full", "section"] * 3)
+
+    def test_sections_cover_everything(self):
+        for w, h in ((640, 480), (640, 360), (1296, 972)):
+            seen = np.zeros((h, w), bool)
+            for x, y in FaceFinder(FakeYuNet()).sections(w, h):
+                self.assertTrue(0 <= x <= w - 320 and 0 <= y <= h - 240, (x, y))
+                seen[y:y + 240, x:x + 320] = True
+            self.assertTrue(seen.all())
+
+    def test_face_cut_by_a_section_edge_is_left_to_the_next(self):
+        # 30 px wide, half outside the middle section (x 160-480): that box would be wrong.
+        ff = FaceFinder(FakeYuNet())
+        self.assertEqual(ff._section(frame_with((465, 230, 30, 36)), 0), [])
+
+    def test_impossibly_close_face_is_ignored(self):
+        # A laptop "face" over most of the picture, with a real person beside it.
+        img = frame_with((272, 2, 366, 395), (100, 200, 30, 36))
+        self.assertEqual(len(FaceFinder(FakeYuNet()).find(img)), 2)
+        (d,) = FaceFinder(FakeYuNet(), max_width=0.16).find(img)
+        self.assertLess(d[0], 120)
+
 
 if __name__ == "__main__":
     unittest.main()

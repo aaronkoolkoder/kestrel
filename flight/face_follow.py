@@ -14,7 +14,7 @@ SAFETY DESIGN
   * Face missed for a frame or two -> carries on for 0.3 s; lost longer -> hover
     (still turning the way they went for --search s).
   * FLY AT ABOUT 2 m. With the camera level, from 3 m up a standing person's face is only
-    in frame from ~3.7 m away, and faces are too small to detect beyond ~5 m.
+    in frame from ~1.9 m away, and faces are too small to detect beyond ~4-5 m.
   * Camera stops giving frames (3 s) -> sends hover, exits. PX4 then leaves Offboard
     (its Offboard-loss failsafe), instead of the script hanging mid-command.
 
@@ -65,7 +65,9 @@ ap.add_argument("--use-vertical", action="store_true", help="also climb/descend 
 ap.add_argument("--max-vz", type=float, default=0.3)
 ap.add_argument("--thresh", type=float, default=0.6, help="face detector confidence")
 ap.add_argument("--no-window", action="store_true",
-                help="don't use the full-resolution close-up window on the followed face (halves the range)")
+                help="only search the shrunk whole frame, no full-resolution sections (halves the range)")
+ap.add_argument("--min-range", type=float, default=0.5,
+                help="ignore faces nearer than this many metres, they're false ones (0 = off)")
 a = ap.parse_args()
 if not 1 <= a.rate <= 30:
     raise SystemExit("--rate must be 1-30 frames per second.")
@@ -73,6 +75,8 @@ if not 0.2 <= a.yaw_gain <= 5:
     raise SystemExit("--yaw-gain is now deg/s per degree off target: use 0.2-5 (default 1.5).")
 if a.distance < 1.0:
     raise SystemExit("--distance under 1 m is too close to a person.")
+if a.min_range >= a.distance:
+    raise SystemExit("--min-range must be smaller than --distance.")
 
 W, H, DW, DH = 640, 480, 320, 240
 RATE_HZ = a.rate
@@ -92,7 +96,8 @@ vehicle = None if a.dry_run else Vehicle(a.device, a.baud)
 # ---------------- Vision ----------------
 detector, recognizer = faces.load_models()
 detector.setScoreThreshold(a.thresh)
-finder = FaceFinder(detector, (DW, DH), window=not a.no_window)
+finder = FaceFinder(detector, (DW, DH), window=not a.no_window,
+                    max_width=aim.face_frac(a.min_range, a.hfov) if a.min_range > 0 else None)
 db = faces.load_db()
 if a.target and a.target not in db:
     raise SystemExit(f"'{a.target}' is not enrolled. Enrolled: {', '.join(db) or 'nobody'}")
