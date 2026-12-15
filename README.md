@@ -56,6 +56,7 @@ Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/
 | `flight/vehicle.py` | Pixhawk MAVLink link shared by `face_follow.py` and `turret.py` |
 | `flight/pump.py` | Water pump on GPIO18 through a MOSFET. Run it alone for a bench/LED test |
 | `flight/turret.service` | systemd unit that starts turret mode at boot |
+| `flight/turret-face-mode.conf` | Our drone's own settings on top of it: face mode, aim correction, 3 m firing limit |
 | **firmware/** | |
 | `firmware/pixhawk/` | QGroundControl parameter files + instructions for the PX4 setup |
 | `firmware/arduino/serial_test/` | Arduino serial test sketch |
@@ -116,11 +117,23 @@ sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumb
 - **False faces:** `--min-range 0.5` (default) ignores anything that looks nearer than 0.5 m. On the bench YuNet took a laptop and cables for a face filling the picture, and the biggest face wins. Small ones (a spotted object, shoes) score low and flicker, so a new face is only acted on once it has scored 0.8 and stayed for 3 frames in a row (0.2 s). Still watch the video page before using `--fire`.
 - **Frame rate:** `--rate` sets the maximum frames per second (default 10). On a Pi 4 with 32-bit Pi OS in face mode the loop manages about 15 fps while someone watches the video page and about 18 when nobody does (face detection takes ~48 ms a frame; the page's JPEG takes ~13 ms and is only made while the page is open). The pump still waits ~0.5 s on target at any rate (`--lock-frames` overrides).
 - **Field of view:** angles and distances depend on `--hfov` (default 90, measured on the drone's lens; it's sold as "120°"). Changed the camera or lens? Run `vision/calibrate_lens.py` (steps at the top of the file). Too small a number makes distances read too far, so `face_follow.py` would fly **much too close** (0.2 m in the simulator with 53.5).
-- **Firing range (face mode):** `--max-range 5` (default) fires only at faces it estimates at most 5 m away, worked out from the face's width (the video shows the distance, and "too far" beyond it). It still turns toward people further out. Set it to how far the spray really reaches once you've measured it; `0` = no limit.
+- **Firing range (face mode):** `--max-range 5` (default) fires only at faces it estimates at most 5 m away, worked out from the face's width (the video shows the distance, and "too far" beyond it). It still turns toward people further out. Set it to how far the spray really reaches once you've measured it; `0` = no limit. Our drone uses 3 (see [Spray test](#spray-test)).
 - Person mode: firing at people too far away to reach? Use `--min-height 0.3`: it then fires only when the person's box fills at least 30% of the image height.
 - Camera Module 3 Wide: add `--height 360` to keep the full 120° view.
 - Laptop/simulator test: `--source video.mp4` instead of the camera, and `--device udpin:0.0.0.0:14540` for PX4 SITL.
 - **Closed-loop simulation:** `sim/run_sim.py` flies the real `turret.py` / `face_follow.py` in PX4 SITL (Gazebo x500) with a virtual camera and face detector timed like the Pi (simulated people walk, jog, run; camera stalls). `python3 sim/analyze.py` writes plots and a summary to `sim/out/`. See the top of `sim/run_sim.py` for how to start PX4.
+
+### Spray test
+Measured on the ground on 2026-12-15 (gun level, camera about 11° down, 0.3-10 s sprays). Positions are read from the drone's camera, so they are good to a few cm.
+
+| Distance | Left/right | Height |
+|---|---|---|
+| ~1.8 m | 4 cm left, on the crosshair after `--aim-x -0.022` | `--aim-y -0.26` puts the crosshair here |
+| ~2.4-2.5 m | within ~1 cm of the corrected crosshair | ~10 cm below the crosshair |
+
+- Best range is 2-2.5 m. Beyond that is not tested; expect roughly 20 cm of drop at 3 m.
+- The drone only turns left and right. The gun is level, so fly at the height you want to hit.
+- These settings are in `flight/turret-face-mode.conf`. Moved the camera or the gun? Test again: props off, drone level on a table, paper on a wall 2 m away at gun height, `python3 flight/pump.py --burst 0.3 --count 1`, then set `--aim-x` to (wet spot's x - 320) / 320 in the 640-wide picture.
 
 **Pump wiring** (see the [wiring diagram](#wiring-pi-header) below; logic-level MOSFET such as IRLB8721 or IRLZ44N; legs Gate, Drain, Source with the text facing you):
 
