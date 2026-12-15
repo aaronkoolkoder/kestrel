@@ -156,6 +156,38 @@ class TestFaceFinder(unittest.TestCase):
         (d,) = FaceFinder(FakeYuNet(), max_width=0.16).find(img)
         self.assertLess(d[0], 120)
 
+    def confirming(self):
+        return FaceFinder(FakeYuNet(), confirm=3, new_score=0.8)
+
+    def test_new_face_needs_three_frames(self):
+        ff, img, got = self.confirming(), frame_with((300, 200, 40, 48)), []
+        for _ in range(4):
+            dets = ff.find(img)
+            got.append(len(dets))
+            ff.focus(dets[0] if dets else None)
+        self.assertEqual(got, [0, 0, 1, 1])
+
+    def test_flicker_is_never_reported(self):
+        # A false face seen two frames in a row, then gone, over and over.
+        ff = self.confirming()
+        for i in range(60):
+            self.assertEqual(ff.find(frame_with((300, 200, 40, 48)) if i % 3 else frame_with()), [])
+            ff.focus(None)
+
+    def test_weak_new_face_is_not_reported(self):
+        ff = FaceFinder(FakeYuNet(), confirm=3, new_score=0.95)      # the fake scores 0.9
+        for _ in range(12):
+            self.assertEqual(ff.find(frame_with((300, 200, 40, 48))), [])
+            ff.focus(None)
+
+    def test_far_walking_face_is_confirmed(self):
+        ff, n = self.confirming(), 0
+        for i in range(40):
+            dets = ff.find(frame_with((200 + 5 * i, 230, 14, 17)))
+            n += bool(dets)
+            ff.focus(dets[0] if dets else None)
+        self.assertGreater(n, 25)
+
 
 if __name__ == "__main__":
     unittest.main()

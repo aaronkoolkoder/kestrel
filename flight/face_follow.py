@@ -96,7 +96,7 @@ vehicle = None if a.dry_run else Vehicle(a.device, a.baud)
 # ---------------- Vision ----------------
 detector, recognizer = faces.load_models()
 detector.setScoreThreshold(a.thresh)
-finder = FaceFinder(detector, (DW, DH), window=not a.no_window,
+finder = FaceFinder(detector, (DW, DH), window=not a.no_window, confirm=3, new_score=0.8,
                     max_width=aim.face_frac(a.min_range, a.hfov) if a.min_range > 0 else None)
 db = faces.load_db()
 if a.target and a.target not in db:
