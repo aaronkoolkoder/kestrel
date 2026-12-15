@@ -67,7 +67,7 @@ g.add_argument("--deadband", type=float, default=0.5, help="no turning when with
 g.add_argument("--search", type=float, default=1.5,
                help="target lost: keep turning the way it was going for this many seconds")
 g.add_argument("--hfov", type=float, default=aim.HFOV_DEG,
-               help="camera horizontal field of view, deg (OV5647: 53.5, Camera Module 3 Wide: 102)")
+               help="camera horizontal field of view, deg (our wide OV5647: 90, normal Pi Camera v1: 53.5, Module 3 Wide: 102)")
 g.add_argument("--switch-ratio", type=float, default=1.3,
                help="switch to another person only if their box is this many times bigger (nearer)")
 g.add_argument("--aim-x", type=float, default=0.0, help="crosshair shift left/right (-1..1), from spray tests")

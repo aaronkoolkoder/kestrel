@@ -54,6 +54,10 @@ SCENARIOS = {
                           "runs a circle, r 4 m, 4.5 m/s (64 deg/s: faster than 45 deg/s)"),
     "turret_walk_away": ("turret", _path([(3.0, 0.4), (14.0, 1.5)], 0.6), 22, 1.8,
                          "starts 3 m away, slowly walks away to 14 m (range test)"),
+    "turret_close_step": ("turret", lambda t: (2.0, -0.4) if t < 4 else (2.0, 0.4) if t < 10 else (2.0, -0.4), 16, 1.8,
+                          "person 2 m away jumps 23 deg left/right (near enough for the wide lens to spot)"),
+    "turret_close_walk_away": ("turret", _path([(2.0, 0.2), (9.0, 0.9)], 0.5), 18, 1.8,
+                               "starts 2 m away, slowly walks away to 9 m (range test, wide lens)"),
     # ---- face_follow.py: turns and flies forward/back ----
     "follow_walk_away": ("follow", _path([(2.0, 0.0), (14.0, 0.0)], 1.0), 22, 1.8,
                          "starts 2 m ahead, walks straight away at 1.0 m/s for 12 m, stops"),

@@ -23,7 +23,7 @@ def yaw_rate_deg(err, gain=40.0, max_rate=30.0, deadband=0.05):
     return clamp(gain * err, -max_rate, max_rate)
 
 
-HFOV_DEG = 53.5          # OV5647 (Pi Camera v1.3) horizontal field of view
+HFOV_DEG = 90.0          # the drone's wide-angle OV5647 (sold as "120 deg"), measured with calibrate_lens.py
 FACE_WIDTH_M = 0.16      # typical adult face width (YuNet box)
 
 

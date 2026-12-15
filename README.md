@@ -14,7 +14,7 @@ The kestrel is the bird that can hang still in the wind, lock onto one target, a
 ## Status
 | | |
 |---|---|
-| Camera (OV5647) on the Pi | ✅ working |
+| Camera (wide-angle OV5647, 90° across) on the Pi | ✅ working, lens calibrated |
 | OpenCV 4.6 on the Pi | ✅ working |
 | Live face detection in the browser | ✅ ~14 fps on a Pi 4 |
 | Recognizing distinct faces | ✅ tested on sample images; live enrollment next |
@@ -46,6 +46,7 @@ Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/
 | `vision/faces.py` | `enroll NAME` / `recognize` / `list` / `forget`: teach it who is who |
 | `vision/detectors.py` | Person (YOLO11n) and face (YuNet) detectors for `turret.py` |
 | `vision/aim.py` | Turret aiming math + fire rule |
+| `vision/calibrate_lens.py` | Measures the camera's field of view with a checkerboard shown on a monitor |
 | `vision/camera.py`, `vision/mjpeg.py` | Shared helpers (camera capture, browser video) |
 | `vision/stream.py` | Plain live video in the browser (no OpenCV) |
 | `vision/models/` | YuNet (MIT) and SFace (Apache-2.0) ONNX models from [opencv_zoo](https://github.com/opencv/opencv_zoo) |
@@ -70,10 +71,12 @@ Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/
 ## Quick start (on the Pi)
 ```bash
 python3 tests/test_opencv.py           # OpenCV + models OK?
-python3 vision/live_faces.py           # watch at http://raspberrypi.local:8000
+python3 vision/live_faces.py           # watch at http://raspberrypi.local:8000 (won't load? see below)
 python3 vision/faces.py enroll Aaron   # look at the camera ~15 s
 python3 flight/face_follow.py --dry-run --target Aaron
 ```
+
+Camera page won't load over a direct Ethernet cable? The Pi may only have an IPv6 address there, and the page is IPv4. Run `ssh -N -L 8000:127.0.0.1:8000 drone@raspberrypi.local` on the PC and open http://localhost:8000 instead.
 
 ## Turret mode (water gun)
 The drone holds its spot (Position hold from GPS, so **outdoors only**) and only turns (yaw) to keep the nearest person (biggest box) on the crosshair. It stays locked on that person and only switches when someone else's box is clearly bigger (`--switch-ratio`, default 1.3x), so two people at about the same distance don't make it twitch back and forth. When the person stays within ±5% of the crosshair for 5 frames in a row, it fires a 0.3 s burst. After that it waits 1.5 s and stops after 20 bursts.
@@ -105,8 +108,9 @@ sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumb
 - In Offboard it holds the position it had when you flipped the switch. Flip back to Position to take over.
 - Spray hits off to one side? Shift the crosshair with `--aim-x 0.03` (positive = right).
 - **Aiming:** it turns toward the person by compass heading (`aim.HeadingTracker`). It remembers which way the drone pointed when each frame was taken, so camera delay doesn't make it overshoot, and it turns at the person's own speed round the drone, so it keeps a walking person centred and can fire at them. Lost them? It keeps turning their way for `--search 1.5` s, then holds. `--yaw-gain 1.5` = deg/s of turn per degree off target; `--max-yaw 45` caps it (PX4 itself allows up to `MC_YAWRATE_MAX`, 200 deg/s, in Offboard).
-- **Range (face mode):** YuNet needs a face about 10 px wide in the image it's given, and the whole 640x480 frame is shrunk to 320x240 to keep it at ~48 ms on the Pi, so a face is found out to about 5 m. Once it's tracking a face, it looks at a 320x240 close-up window cut from the full-resolution frame around it instead (same cost, twice the detail), so it keeps that face out to about 10 m; the whole frame is still checked every 5th frame for new or nearer people. A new face still has to be spotted within ~5 m first. `--no-window` turns it off.
+- **Range (face mode):** YuNet needs a face about 10 px wide in the image it's given, and the whole 640x480 frame is shrunk to 320x240 to keep it at ~48 ms on the Pi, so with our wide lens (90° across) a face is found out to about 2.5 m. Once it's tracking a face, it looks at a 320x240 close-up window cut from the full-resolution frame around it instead (same cost, twice the detail), so it keeps that face out to about 5 m; the whole frame is still checked every 5th frame for new or nearer people. A new face still has to be spotted within ~2.5 m first. (A normal 53.5° lens doubles both distances. These are simulator figures.) `--no-window` turns it off.
 - **Frame rate:** `--rate` sets the maximum frames per second (default 10). On a Pi 4 with 32-bit Pi OS in face mode the loop manages about 15 fps while someone watches the video page and about 18 when nobody does (face detection takes ~48 ms a frame; the page's JPEG takes ~13 ms and is only made while the page is open). The pump still waits ~0.5 s on target at any rate (`--lock-frames` overrides).
+- **Field of view:** angles and distances depend on `--hfov` (default 90, measured on the drone's lens; it's sold as "120°"). Changed the camera or lens? Run `vision/calibrate_lens.py` (steps at the top of the file). Too small a number makes distances read too far, so `face_follow.py` would fly **much too close** (0.2 m in the simulator with 53.5).
 - **Firing range (face mode):** `--max-range 5` (default) fires only at faces it estimates at most 5 m away, worked out from the face's width (the video shows the distance, and "too far" beyond it). It still turns toward people further out. Set it to how far the spray really reaches once you've measured it; `0` = no limit.
 - Person mode: firing at people too far away to reach? Use `--min-height 0.3`: it then fires only when the person's box fills at least 30% of the image height.
 - Camera Module 3 Wide: add `--height 360` to keep the full 120° view.
@@ -161,5 +165,5 @@ PX4 parameters: see [`firmware/pixhawk/INSTRUCTIONS.txt`](firmware/pixhawk/INSTR
 - `--distance 2.0`: metres to keep from the face (worked out from the face's size in the image). Under 1 m is refused.
 - `--max-fwd 1.5`, `--max-back 0.5`, `--max-yaw 45`: speed limits. Start low (`--max-fwd 0.5`) for the first flights.
 - `--fwd-gain 1.0`: m/s forward per metre it's behind. `--yaw-gain 1.5`: deg/s of turn per degree the face is off.
-- **Fly at about 2 m.** With the camera level, a standing person's face is only in frame from 2.4 m away at 2.5 m up, 3.7 m at 3 m up and 6.3 m at 4 m up, and faces are too small to detect beyond about 5 m. To fly higher, tilt the camera down (15° lets 3 m work from 1.9 m away).
+- **Fly at about 2 m.** With the camera level, a standing person's face is only in frame from 1.2 m away at 2.5 m up, 1.9 m at 3 m up and 3.3 m at 4 m up, and a new face is too small to detect beyond about 2.5 m.
 - `MATCH_THRESHOLD` in `vision/faces.py` (0.363): raise it if two people get confused.

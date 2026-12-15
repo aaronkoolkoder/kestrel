@@ -2,7 +2,7 @@
 """Runs the REAL flight/turret.py or flight/face_follow.py against PX4 SITL, with the Pi's
 camera and face detector replaced by a model:
 
-  * Virtual OV5647: 640x480, 53.5 x 41.4 deg field of view, 30 fps, frames ~60 ms old.
+  * Virtual OV5647: 640x480, aim.HFOV_DEG wide (90 x 74 deg), 30 fps, frames ~60 ms old.
     It projects a simulated person's face into the image using the drone's REAL attitude
     and position from PX4 (so the drone's own turning, tilting and drifting show up).
   * Virtual YuNet: finds the drawn face in whatever image it is given (shrunk frame or
@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.join(ROOT, "vision"))
 sys.path.insert(0, os.path.join(ROOT, "flight"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import aim  # noqa: E402
 import camera as real_camera   # noqa: E402
 import vehicle as real_vehicle  # noqa: E402
 from scenarios import FACE_HEIGHT, SCENARIOS, STALL_AT  # noqa: E402
@@ -52,8 +53,8 @@ stall_at = STALL_AT.get(a.scenario)
 rng = random.Random(a.seed)
 
 W, H = 640, 480
-HFOV = math.radians(53.5)
-F = (W / 2) / math.tan(HFOV / 2)          # focal length in pixels (~635)
+HFOV = math.radians(aim.HFOV_DEG)
+F = (W / 2) / math.tan(HFOV / 2)          # focal length in pixels (320 at 90 deg)
 FACE_W = 0.16                              # m
 
 

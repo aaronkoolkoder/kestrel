@@ -101,12 +101,12 @@ class TestFireRule(unittest.TestCase):
 class TestGeometry(unittest.TestCase):
     def test_bearing(self):
         self.assertAlmostEqual(aim.bearing_deg(0.0), 0.0)
-        self.assertAlmostEqual(aim.bearing_deg(1.0), 26.75)       # image edge = half the 53.5 deg view
-        self.assertAlmostEqual(aim.bearing_deg(-1.0), -26.75)
+        self.assertAlmostEqual(aim.bearing_deg(1.0, 53.5), 26.75)  # image edge = half the view
+        self.assertAlmostEqual(aim.bearing_deg(-1.0, 53.5), -26.75)
 
     def test_face_distance(self):
-        self.assertAlmostEqual(aim.face_distance(0.12), 1.32, places=2)
-        self.assertAlmostEqual(aim.face_distance(0.03), 5.29, places=2)
+        self.assertAlmostEqual(aim.face_distance(0.12, 53.5), 1.32, places=2)
+        self.assertAlmostEqual(aim.face_distance(0.03, 53.5), 5.29, places=2)
 
 
 class TestHeadingTracker(unittest.TestCase):
