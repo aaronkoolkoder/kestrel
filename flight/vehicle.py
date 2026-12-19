@@ -12,8 +12,13 @@ device examples:
 Keep-alive: if the script sends no setpoint for 0.3 s (e.g. stuck waiting for a stalled
 camera), this sends "stop here" setpoints itself, so the drone hovers instead of carrying
 on at the last speed or turn rate until PX4's Offboard-loss failsafe (~1-2 s).
+
+Mode switch: the RC mode switch (channel 5, SwC) is written to /dev/shm/kestrel_swc
+several times a second, so flight/modeswitch.py can run turret.py (middle) or
+face_follow.py (down). See flight/modeswitch.py.
 """
 import math
+import os
 import threading
 import time
 from collections import deque
@@ -39,6 +44,8 @@ class Vehicle:
         self._send_lock = threading.Lock()
         self._last_sp = None          # ("vel",) or ("hold", n, e, d): what to repeat as "stop here"
         self._last_sp_time = 0.0
+        self.swc = None               # RC channel 5 (mode switch) PWM, from RC_CHANNELS
+        self._rc_time = 0.0
         threading.Thread(target=self._rx, daemon=True).start()
         threading.Thread(target=self._keepalive, daemon=True).start()
 
@@ -58,12 +65,17 @@ class Vehicle:
 
     def _rx(self):
         mav = self.mavutil.mavlink
-        last_hb = 0
+        last_hb = last_rc_req = 0
         while True:
             if time.time() - last_hb > 1:  # companion heartbeat
                 self.m.mav.heartbeat_send(mav.MAV_TYPE_ONBOARD_CONTROLLER, mav.MAV_AUTOPILOT_INVALID, 0, 0, 0)
                 last_hb = time.time()
-            msg = self.m.recv_match(type=["HEARTBEAT", "LOCAL_POSITION_NED", "ATTITUDE"],
+            if time.time() - self._rc_time > 3 and time.time() - last_rc_req > 3:
+                # ask for RC_CHANNELS (id 65) at 5 Hz; PX4 doesn't send it to an onboard link by default
+                self.m.mav.command_long_send(self.m.target_system, self.m.target_component,
+                                             mav.MAV_CMD_SET_MESSAGE_INTERVAL, 0, 65, 200000, 0, 0, 0, 0, 0)
+                last_rc_req = time.time()
+            msg = self.m.recv_match(type=["HEARTBEAT", "LOCAL_POSITION_NED", "ATTITUDE", "RC_CHANNELS"],
                                     blocking=True, timeout=0.5)
             if msg is None or msg.get_srcSystem() != self.m.target_system:
                 continue
@@ -76,6 +88,18 @@ class Vehicle:
                 self.position_time = time.time()
             elif kind == "ATTITUDE":
                 self._attitude(msg)
+            elif kind == "RC_CHANNELS":
+                self._rc_time = time.time()
+                self.swc = msg.chan5_raw if msg.chancount >= 5 else 0   # 0 = no RC signal
+                self._write_swc()
+
+    def _write_swc(self):
+        try:
+            with open("/dev/shm/kestrel_swc.tmp", "w") as f:
+                f.write(f"{self.swc}\n")
+            os.replace("/dev/shm/kestrel_swc.tmp", "/dev/shm/kestrel_swc")
+        except OSError:
+            pass                       # not on the Pi (e.g. simulator on Windows): nothing to do
 
     def _attitude(self, msg):
         self.heading = msg.yaw

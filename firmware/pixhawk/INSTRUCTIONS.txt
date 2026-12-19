@@ -55,6 +55,11 @@ STEP 5 - battery, motor range and gentle limits (added 2026-12-19)
       Slow, gentle climbs, so it never needs full power just to climb.
   MPC_TILTMAX_AIR 25, MPC_MAN_TILT_MAX 25, MPC_VEL_MANUAL 3
       Less lean and a 3 m/s top speed, keeping lift in reserve for staying level.
+  COM_FLTMODE1 2, COM_FLTMODE2 2, COM_FLTMODE6 7
+      Mode switch (SwC, channel 5): up = Position, middle = Offboard, down = Offboard.
+      On the Pi, flight/modeswitch.py runs turret mode for middle and follow mode for
+      down. This replaces the layout from step 4 (no Stabilized on the switch; PX4
+      still falls back to Altitude/Stabilized by itself if position is lost).
   These suit the 3S 2212 920 kV setup carrying up to a 150 ml tank: about 3.2-3.7 kg
   of thrust on a full battery (measured from logs 90-95) for ~1.36 kg empty.
 

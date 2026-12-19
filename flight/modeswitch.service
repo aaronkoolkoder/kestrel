@@ -1,0 +1,21 @@
+# Swaps turret mode and follow mode from the RC mode switch (see flight/modeswitch.py):
+#   SwC up = Position (pilot), middle = Offboard + turret, down = Offboard + follow.
+#
+# Install once on the Pi (after follow.service is installed):
+#   sudo cp ~/kestrel/flight/modeswitch.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now modeswitch
+# Watch it: journalctl -u modeswitch -f      Turn it off: sudo systemctl disable --now modeswitch
+
+[Unit]
+Description=Kestrel mode switch (SwC picks turret or follow mode)
+After=turret.service
+
+[Service]
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /home/drone/kestrel/flight/modeswitch.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
