@@ -101,6 +101,12 @@ sudo cp ~/kestrel/flight/turret.service /etc/systemd/system/ && sudo systemctl d
 journalctl -u turret -f          # watch it
 sudo systemctl stop turret       # stop it before running camera/Pixhawk scripts by hand
 ```
+**Follow mode instead:** `flight/follow.service` runs `face_follow.py` with cautious test settings (keeps 2.5 m away, 0.5 m/s forward, 0.3 m/s back). It isn't started at boot; switch with the drone landed:
+```bash
+sudo cp ~/kestrel/flight/follow.service /etc/systemd/system/ && sudo systemctl daemon-reload   # once
+~/kestrel/flight/mode.sh follow    # stop turret, start follow
+~/kestrel/flight/mode.sh turret    # back to turret (a reboot also comes back in turret mode)
+```
 If the Pi camera stops giving frames (on the drone it stalled every 1-8 minutes), `turret.py` prints `CAMERA STALLED`, switches the pump off, sends a hold and exits; the service restarts it with a fresh camera about 5 s later. While it waits for the camera, `vehicle.py` keeps sending "hold here, don't turn" so the drone doesn't carry on turning. Once the script exits, PX4 drops out of Offboard about 1-2 s later. When the restarted script starts sending again, PX4 goes back into Offboard by itself (the switch is still on Offboard), and the turret carries on from where the drone is. Flip to Position if you'd rather it didn't. `scripts/setup.sh` also stops the desktop's audio/video service (WirePlumber) probing the camera at login, so it can't grab the camera before `turret.py` does. By hand:
 ```bash
 sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumber/51-kestrel-no-cameras.lua /etc/wireplumber/main.lua.d/

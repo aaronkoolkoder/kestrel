@@ -1,0 +1,25 @@
+# Follow mode: runs face_follow.py instead of turret.py. NOT started at boot.
+# Switch with flight/mode.sh (follow / turret / status). Starting one stops the other,
+# because they share the camera and the Pixhawk port.
+#
+# Install once on the Pi:
+#   sudo cp ~/kestrel/flight/follow.service /etc/systemd/system/
+#   sudo systemctl daemon-reload            (do NOT enable it: turret stays the boot default)
+#
+# Cautious first-test settings: keeps 2.5 m away, 0.5 m/s forward, 0.3 m/s back.
+# The drone only follows after the pilot flips SwC to the middle (Offboard).
+# Watch it live: journalctl -u follow -f     Video: http://<pi address>:8000
+
+[Unit]
+Description=Kestrel follow mode (face_follow.py)
+After=network.target
+Conflicts=turret.service
+
+[Service]
+User=drone
+WorkingDirectory=/home/drone/kestrel
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONFAULTHANDLER=1
+ExecStart=/usr/bin/python3 /home/drone/kestrel/flight/face_follow.py --device /dev/ttyAMA0 --baud 921600 --rate 15 --port 8000 --distance 2.5 --max-fwd 0.5 --max-back 0.3
+Restart=always
+RestartSec=5
