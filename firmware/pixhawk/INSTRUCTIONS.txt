@@ -31,6 +31,33 @@ STEP 4 - flight mode switch (has to be done by hand)
      (Keep Position as the "safe" position you flip back to.)
   4. Flip the switch and check the mode name changes at the top of QGC.
 
+STEP 5 - battery, motor range and gentle limits (added 2026-12-19)
+  Only after the ESCs are calibrated to 1000-2000 us (QGC > Power > Calibrate).
+  1. Parameters > Tools > Load from file...
+  2. Pick: step3_battery_motors_limits.params
+  3. Tools > "Reboot Vehicle".
+  Check it in Actuators > PWM MAIN: Motor 1-4 Maximum = 2000.
+
+  What step 5 sets, and why:
+  BAT1_V_CHARGED 4.2, BAT1_V_EMPTY 3.6
+      Real full/empty cell voltages, so the battery % is right (4.05 made a
+      70% pack read 81%).
+  BAT_LOW_THR 0.4, BAT_CRIT_THR 0.3, COM_LOW_BAT_ACT 2 (Land)
+      Lands by itself at 30%. The drone loses thrust as the voltage drops and we
+      fly without QGC open, so a warning alone would go unseen.
+  COM_FLTT_LOW_ACT 1 (Warning)
+      The "flight time low" action was Return, which climbs to 30 m first;
+      too much for this drone on a low battery.
+  PWM_MAIN_MAX1-4 2000
+      The ESCs are calibrated to 2000, so the old 1900 cap left ~19% of the
+      motors' thrust unused.
+  MPC_Z_VEL_MAX_UP 1, MPC_ACC_UP_MAX 2, MPC_TKO_SPEED 1
+      Slow, gentle climbs, so it never needs full power just to climb.
+  MPC_TILTMAX_AIR 25, MPC_MAN_TILT_MAX 25, MPC_VEL_MANUAL 3
+      Less lean and a 3 m/s top speed, keeping lift in reserve for staying level.
+  These suit the 3S 2212 920 kV setup carrying up to a 150 ml tank: about 3.2-3.7 kg
+  of thrust on a full battery (measured from logs 90-95) for ~1.36 kg empty.
+
 WHAT THESE SETTINGS DO
   MAV_1_CONFIG / MAV_1_MODE / SER_TEL2_BAUD
       Turn on the TELEM2 port so the Raspberry Pi can send commands at 921600 baud.

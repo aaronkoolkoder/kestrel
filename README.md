@@ -170,7 +170,7 @@ Pin 1 is the corner pin at the SD-card end; even pins are the row along the boar
 | pin 6 GND | pin 6 GND |
 | pin 1 5V | **not connected** |
 
-PX4 parameters: see [`firmware/pixhawk/INSTRUCTIONS.txt`](firmware/pixhawk/INSTRUCTIONS.txt).
+PX4 parameters: see [`firmware/pixhawk/INSTRUCTIONS.txt`](firmware/pixhawk/INSTRUCTIONS.txt). Step 5 there (`step3_battery_motors_limits.params`) holds the flight settings from the December 2026 test flights: correct battery voltages, an automatic landing at 30% battery, the motors' full 2000 µs range, and gentle climb, tilt and speed limits for carrying the tank on 3S.
 
 ## Safety
 - `face_follow.py` **never arms, takes off or switches modes.** The pilot takes off, then flips the RC switch to **Offboard** to hand over control, and flips back to **Position** to take it back.
