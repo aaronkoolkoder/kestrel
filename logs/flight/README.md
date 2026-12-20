@@ -1,0 +1,10 @@
+# Flight logs
+
+PX4 flight logs (`.ulg`) from Kestrel's Pixhawk 6C Mini (PX4 v1.16), oldest first.
+Open them in [PX4 Flight Review](https://review.px4.io) or with `pyulog`.
+
+The logs include GPS positions, so keep this repository private.
+
+| Log | Date | What happened | File |
+|---|---|---|---|
+| 0 | 2026-10-30 | 11 s log, motors armed, no takeoff | `log_0_2026-10-30-18-57-56.ulg` |
