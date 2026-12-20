@@ -2,7 +2,7 @@
 
 **A drone that recognizes a face and follows it.**
 
-The kestrel is the bird that can hang still in the wind, lock onto one target, and track it. Kestrel does the same with a Raspberry Pi 4 and camera: it finds faces, works out *whose* face it is, and steers a PX4 drone to keep that person in frame.
+The kestrel is the bird that can hang still in the wind, lock onto a target, and track it. Kestrel does the same with a Raspberry Pi 4 and camera: it finds faces, works out *whose* face it is, and steers a PX4 drone to keep that person in frame.
 
 ```
  Pi Camera ──► Raspberry Pi 4 ──── MAVLink (TELEM2) ───► Pixhawk 6C Mini (PX4) ──► motors
