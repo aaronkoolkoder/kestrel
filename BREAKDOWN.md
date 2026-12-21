@@ -51,10 +51,11 @@ The drone carries a Raspberry Pi with a camera. The Pi **recognizes a specific p
 The Pi **never** arms the drone, takes off or changes flight mode. The pilot does all of that.
 
 ```
- Take off in POSITION mode ──► flip switch to OFFBOARD ──► drone follows the face
-                                     │
-                                     └── flip back to POSITION (or move the sticks) ──► pilot has control again
+ Take off in POSITION mode (SwC up) ──► flip SwC down (OFFBOARD) ──► drone follows the face
+                                              │
+                                              └── flip SwC up (or move the sticks) ──► pilot has control again
 ```
+The switch has a third position, middle, for turret mode (the water gun). See section 5.
 
 Safety nets already planned in PX4:
 - **Pi crashes or the cable comes loose:** after 1 second PX4 switches to **Position mode** and holds still.
@@ -64,7 +65,47 @@ Safety nets already planned in PX4:
 
 ---
 
-## 5. Your part: PX4 setup in QGroundControl
+## 5. Follow mode (SwC down)
+
+Follow mode is `flight/face_follow.py`. The Pi runs it whenever the RC mode switch (SwC) is **down**, and turret mode (`flight/turret.py`) when it's in the **middle**. Nobody has to touch the Pi at the field.
+
+| SwC | PX4 mode | What the Pi runs | Sprays? |
+|---|---|---|---|
+| **Up** | Position: the pilot flies | keeps running whatever it was running | No |
+| **Middle** | Offboard | Turret mode: hover, turn to face people, spray | Yes, if the pump battery is plugged in |
+| **Down** | Offboard | **Follow mode**: keep a set distance from a face | Never |
+
+**How the switch works:** the Pixhawk passes the RC channels to the Pi. A small program on the Pi (`flight/modeswitch.py`) sees where SwC is and starts the matching program. Swapping takes about **5–7 seconds** while the camera restarts. During that time PX4 holds still in Position mode by itself, then the new program takes over. Flipping **up** gives the pilot control instantly, without waiting for anything.
+
+**What follow mode does:**
+
+| Situation | What the drone does |
+|---|---|
+| Person walks away | Flies forward, up to **0.5 m/s** for now |
+| Person walks closer | Backs off, up to **0.3 m/s** |
+| Person at about **2.5 m** | Holds its distance |
+| Person moves sideways | Turns to keep them centred, up to 45°/s. It only moves forward or back when they're within 15° of the centre |
+| Face missed for a moment | Carries on for 0.3 s |
+| Face lost | Hovers, and keeps turning the way they went for 1.5 s |
+| Camera freezes | Hovers; the program restarts itself |
+
+- **Which face:** the biggest one in view, so keep other people out of the picture. It can follow only one enrolled person instead (`--target NAME`, after `python3 vision/faces.py enroll NAME`).
+- **Height:** it holds its height and never climbs or descends. **Fly at about 2 m**: higher up, a level camera can't see a nearby face.
+- Anything that looks nearer than 0.5 m is ignored, because those are false "faces".
+- These are cautious first-flight settings, in `flight/follow.service`. Speed them up once it follows smoothly.
+
+**First follow flight:**
+1. Empty tank and the pump battery **unplugged**.
+2. Take off with SwC **up** and hover at about 2 m, facing the person from about 3 m away.
+3. Flip SwC **down**, then wait about 7 seconds.
+4. The person walks slowly backwards (it should follow), then a few steps towards it (it should back off).
+5. Flip SwC **up** to finish, then land.
+
+**By hand on the Pi** (optional): `~/kestrel/flight/mode.sh status` shows which program is running, and `mode.sh follow` / `mode.sh turret` swaps them.
+
+---
+
+## 6. Your part: PX4 setup in QGroundControl
 
 Everything is in the [`firmware/pixhawk/`](firmware/pixhawk/) folder. Full click-by-click steps are in [`firmware/pixhawk/INSTRUCTIONS.txt`](firmware/pixhawk/INSTRUCTIONS.txt).
 
@@ -93,7 +134,7 @@ Everything is in the [`firmware/pixhawk/`](firmware/pixhawk/) folder. Full click
 
 ---
 
-## 6. Wiring: Pixhawk TELEM2 → Raspberry Pi
+## 7. Wiring: Pixhawk TELEM2 → Raspberry Pi
 
 ```
  Pixhawk TELEM2 (JST-GH 6-pin)          Raspberry Pi 4 GPIO header
@@ -109,7 +150,7 @@ Everything is in the [`firmware/pixhawk/`](firmware/pixhawk/) folder. Full click
 
 ---
 
-## 7. Testing plan (in this order, no skipping)
+## 8. Testing plan (in this order, no skipping)
 
 | # | Test | Props | Pass when |
 |---|---|---|---|
@@ -124,7 +165,7 @@ Everything is in the [`firmware/pixhawk/`](firmware/pixhawk/) folder. Full click
 
 ---
 
-## 8. Status right now
+## 9. Status right now
 - ✅ Camera working on the Pi
 - ✅ OpenCV face detection, live at about 14 fps
 - ✅ Telling faces apart (tested on sample images)
@@ -136,7 +177,7 @@ Everything is in the [`firmware/pixhawk/`](firmware/pixhawk/) folder. Full click
 
 ---
 
-## 9. Glossary
+## 10. Glossary
 - **PX4:** the flight-control software on the Pixhawk.
 - **QGroundControl (QGC):** the PC app for setting up PX4.
 - **MAVLink:** the language the Pi and Pixhawk use to talk.
