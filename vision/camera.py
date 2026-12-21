@@ -4,6 +4,12 @@ Always returns BGR frames so OpenCV can use them directly.
   Camera()                       Pi camera, or USB webcam 0 if there is no Pi camera
   Camera(flip=True)              rotate 180 (camera mounted upside down)
   Camera(source="clip.mp4")      a video file instead (testing on a laptop); read() -> None at the end
+  Camera(ev=1.0, short=True)     Pi camera: 1 stop brighter, and favour short exposures (less blur)
+
+Bright days: auto exposure sets itself by the whole picture, so with a bright sky in view a
+face comes out dark and scores low with YuNet (~0.7 in flight). ev=+1 brightens the picture
+(the sky may turn white, which doesn't matter). short=True limits the exposure time, so turning
+blurs less, but in a dim room the picture came out a third darker. In sun exposures are short anyway.
 
 If the Pi camera stops delivering frames, read() raises CameraStalled instead of waiting
 forever (on the drone it stalled every 1-8 minutes; a fresh process gets it back).
@@ -29,7 +35,7 @@ class Camera:
     FIRST_FRAME_TIMEOUT = 10.0   # s: the sensor needs a moment after start()
     TIMEOUT = 3.0                # s: then 30 frames missed in a row means it's stuck
 
-    def __init__(self, width=640, height=480, usb_index=0, flip=False, source=None):
+    def __init__(self, width=640, height=480, usb_index=0, flip=False, source=None, ev=0.0, short=False):
         self.kind = None
         self.picam = None
         self.cap = None
@@ -51,6 +57,8 @@ class Camera:
                     self.picam.configure(cfg)
                     self.picam.start()
                     self.kind = "picamera2"
+                    if ev or short:
+                        self._exposure(ev, short)
             except Exception as e:
                 print(f"(Picamera2 not usable: {e})")
 
@@ -63,6 +71,17 @@ class Camera:
             if not self.cap.isOpened():
                 raise RuntimeError(f"Could not open camera/video: {src}")
             self.kind = f"opencv:{src}"
+
+    def _exposure(self, ev, short):
+        try:
+            from libcamera import controls
+            ctl = {"AeMeteringMode": controls.AeMeteringModeEnum.CentreWeighted, "ExposureValue": float(ev)}
+            if short:
+                ctl["AeExposureMode"] = controls.AeExposureModeEnum.Short
+            self.picam.set_controls(ctl)
+            print(f"Camera exposure: EV {ev:+.1f}{', short exposures' if short else ''}", flush=True)
+        except Exception as e:
+            print(f"(Camera exposure settings not applied: {e})", flush=True)
 
     def read(self, timeout=None):
         """Next BGR frame (None at the end of a video file). Raises CameraStalled if the

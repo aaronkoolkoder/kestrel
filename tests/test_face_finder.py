@@ -189,5 +189,45 @@ class TestFaceFinder(unittest.TestCase):
         self.assertGreater(n, 25)
 
 
+    def relocking(self):
+        # like the drone: strict for new faces (the fake scores 0.9 < 0.95), quick re-lock
+        return FaceFinder(FakeYuNet(), confirm=3, new_score=0.95, miss_limit=3, relock_frames=30)
+
+    def lose(self, ff, box, frames=3):
+        ff.focus(box)
+        for _ in range(frames):
+            ff.find(frame_with())
+            ff.focus(None)
+
+    def test_lost_face_is_taken_back_at_once(self):
+        ff = self.relocking()
+        self.lose(ff, (300, 200, 40, 48))
+        self.assertIsNone(ff.tracked)
+        self.assertEqual(len(ff.find(frame_with((330, 210, 40, 48)))), 1)   # weak score, moved a bit
+
+    def test_relock_only_near_where_it_was_lost(self):
+        ff = self.relocking()
+        self.lose(ff, (40, 200, 40, 48))
+        for _ in range(10):
+            self.assertEqual(ff.find(frame_with((560, 200, 40, 48))), [])   # other side of the frame
+            ff.focus(None)
+
+    def test_relock_ends(self):
+        ff = self.relocking()
+        self.lose(ff, (300, 200, 40, 48), frames=3 + 31)
+        self.assertEqual(ff.find(frame_with((300, 200, 40, 48))), [])
+
+    def test_small_lost_face_is_looked_for_closely(self):
+        ff = self.relocking()
+        self.lose(ff, (500, 300, 14, 17))
+        dets = []
+        for _ in range(4):
+            dets = ff.find(frame_with((505, 300, 14, 17)))     # too small for the shrunk frame
+            if dets:
+                break
+            ff.focus(None)
+        self.assertEqual(len(dets), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

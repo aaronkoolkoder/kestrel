@@ -68,16 +68,24 @@ class FaceFinder:
     it was in `confirm` frames in a row. False faces (patterns, shoes) score low and flicker:
     on a cluttered desk 106 of 108 lasted 1-2 frames, while real faces score ~1.0 out to 4 m.
 
+    Re-lock: for `relock_frames` after the tracked face is lost, a face near where it was lost
+    (within `relock_dist` of the frame width, about the same size) is reported straight away at
+    the detector's own threshold, without `new_score` or `confirm`. In flight, faces in bright sun
+    scored only ~0.7, so a lost face often took 5-13 s to pass the 0.8 new-face test again.
+    Meanwhile every other frame looks closely (full resolution) around where it was lost.
+
       find(frame)  -> YuNet rows (x, y, w, h, 10 landmark coords, score) in frame pixels
       focus(box)   -> tell it which face you're tracking (x, y, w, h) or None; once a frame
     """
 
     def __init__(self, detector, det_size=(320, 240), window=True, max_face=0.2, full_every=5, miss_limit=3,
-                 max_width=None, confirm=1, new_score=0.0):
+                 max_width=None, confirm=1, new_score=0.0, relock_frames=0, relock_dist=0.3):
         self.det, self.det_size = detector, det_size
         self.window, self.max_face = window, max_face
         self.full_every, self.miss_limit, self.max_width = full_every, miss_limit, max_width
         self.confirm, self.new_score = confirm, new_score
+        self.relock_frames, self.relock_dist = relock_frames, relock_dist
+        self.lost = None          # ((cx, cy, w), frame number) of the face we just lost
         self.new = None           # [(cx, cy, w), frames seen] of a face not confirmed yet
         self.tracked = None       # (cx, cy, w) of the face being followed, frame pixels
         self.misses = 0
@@ -88,12 +96,18 @@ class FaceFinder:
     def focus(self, box):
         if box is None:
             self.misses += 1
-            if self.misses >= self.miss_limit:
+            if self.misses >= self.miss_limit and self.tracked is not None:
+                self.lost = (self.tracked, self.n)
                 self.tracked = None
         else:
             x, y, w, h = (float(v) for v in box[:4])
             self.tracked, self.misses = (x + w / 2, y + h / 2, w), 0
-            self.searched, self.new = 0, None
+            self.searched, self.new, self.lost = 0, None, None
+
+    def _relocking(self):
+        if self.lost is not None and self.n - self.lost[1] > self.relock_frames:
+            self.lost = None
+        return self.lost is not None
 
     def _run(self, img, sx, sy, ox, oy):
         self.det.setInputSize((img.shape[1], img.shape[0]))
@@ -117,10 +131,10 @@ class FaceFinder:
         dw, dh = self.det_size
         return self._run(np.ascontiguousarray(frame[y0:y0 + dh, x0:x0 + dw]), 1.0, 1.0, x0, y0)
 
-    def _close_up(self, frame):
+    def _close_up(self, frame, centre=None):
         h, w = frame.shape[:2]
         dw, dh = min(self.det_size[0], w), min(self.det_size[1], h)
-        cx, cy, _ = self.tracked or self.new[0]
+        cx, cy, _ = centre or self.tracked or self.new[0]
         return self._cut(frame, int(min(max(cx - dw / 2, 0), w - dw)), int(min(max(cy - dh / 2, 0), h - dh)))
 
     def sections(self, w, h):
@@ -151,7 +165,15 @@ class FaceFinder:
         if self.tracked is not None or self.confirm <= 1:
             return self._plausible(self._find(frame), frame)
         if self.new is None:                              # searching
-            dets = [d for d in self._plausible(self._find(frame), frame) if d[14] >= self.new_score]
+            found = self._plausible(self._find(frame), frame)
+            if self._relocking():
+                (lx, ly, lw), _ = self.lost
+                back = [d for d in found if abs(d[0] + d[2] / 2 - lx) < self.relock_dist * frame.shape[1]
+                        and 0.5 < d[2] / lw < 2]
+                if back:
+                    self.lost = None
+                    return found          # the face we lost: the caller focus()es it again
+            dets = [d for d in found if d[14] >= self.new_score]
             if dets:
                 d = max(dets, key=lambda d: d[2] * d[3])
                 self.new = [(d[0] + d[2] / 2, d[1] + d[3] / 2, d[2]), 1]
@@ -180,6 +202,9 @@ class FaceFinder:
         h, w = frame.shape[:2]
         if self.window and self.tracked is None and w > self.det_size[0] and h > self.det_size[1]:
             self.searched += 1
+            if self._relocking() and self.searched % 2 == 1 and self.lost[0][2] < self.max_face * w:
+                self.last_pass = "window"
+                return self._close_up(frame, self.lost[0])
             if self.searched % 2 == 0:
                 self.last_pass = "section"
                 return self._section(frame, self.searched // 2 - 1)
@@ -197,13 +222,15 @@ class FaceFinder:
 
 
 class FaceDetector:
-    def __init__(self, thresh=0.6, target=None, det_size=(320, 240), window=True, max_width=None, confirm=3, new_score=0.8):
+    def __init__(self, thresh=0.6, target=None, det_size=(320, 240), window=True, max_width=None, confirm=3, new_score=0.8,
+                 miss_limit=3, relock_frames=0):
         import faces
         self.faces = faces
         self.detector, self.recognizer = faces.load_models()
         self.detector.setScoreThreshold(thresh)
         self.finder = FaceFinder(self.detector, det_size, window=window, max_width=max_width,
-                                 confirm=confirm, new_score=new_score)
+                                 confirm=confirm, new_score=new_score, miss_limit=miss_limit,
+                                 relock_frames=relock_frames)
         self.db = faces.load_db()
         self.target = target
         if target and target not in self.db:

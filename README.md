@@ -141,6 +141,8 @@ sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumb
   - **Tracking someone:** it looks at a window around that face, which keeps them to about 5 m. The whole frame is still checked every 5th frame, so while it tracks one person it notices others within about 2.5 m.
   - `--no-window` turns both off. A normal 53.5° lens doubles all these distances.
 - **False faces:** `--min-range 0.5` (default) ignores anything that looks nearer than 0.5 m. On the bench YuNet took a laptop and cables for a face filling the picture, and the biggest face wins. Small ones (a spotted object, shoes) score low and flicker, so a new face is only acted on once it has scored 0.8 and stayed for 3 frames in a row (0.2 s). Still watch the video page before using `--fire`.
+- **Losing and finding a face:** a lost face is still looked for where it was for `--hold 0.7` s. For `--relock 2` s after that, a face near the same spot is taken back at once, without the 0.8 score and 3 frames a new face needs. `--ev 1` brightens the picture for faces against a bright sky (not yet tested in sun).
+- **Why did it lose me?** `--snapshots FOLDER` saves a picture a second, and one whenever it loses the face, while it's in control. Our drone keeps them in `~/snapshots/run_NNN` on the Pi (the oldest runs are deleted beyond 3000 pictures).
 - **Frame rate:** `--rate` sets the maximum frames per second (default 10). On a Pi 4 with 32-bit Pi OS in face mode the loop manages about 15 fps while someone watches the video page and about 18 when nobody does (face detection takes ~48 ms a frame; the page's JPEG takes ~13 ms and is only made while the page is open). The pump still waits ~0.5 s on target at any rate (`--lock-frames` overrides).
 - **Field of view:** angles and distances depend on `--hfov` (default 90, measured on the drone's lens; it's sold as "120°"). Changed the camera or lens? Run `vision/calibrate_lens.py` (steps at the top of the file). Too small a number makes distances read too far, so `face_follow.py` would fly **much too close** (0.2 m in the simulator with 53.5).
 - **Firing range (face mode):** `--max-range 5` (default) fires only at faces it estimates at most 5 m away, worked out from the face's width (the video shows the distance, and "too far" beyond it). It still turns toward people further out. Set it to how far the spray really reaches once you've measured it; `0` = no limit. Our drone uses 3 (see [Spray test](#spray-test)).
@@ -215,7 +217,7 @@ Arm and take off with SwC **up**; flip **up** to take back control at any time. 
 - The packs sag 0.2-0.4 V per cell at hover (about 45 mΩ in total), so keep them warm in cold weather.
 - PX4 lands by itself at 30% battery and limits climb (1 m/s), tilt (25°) and speed (3 m/s): see step 5 of the PX4 setup.
 
-**Before each flight:** battery strapped down (it fell out of contact in flight once), props firm (finger-tight nut plus an eighth of a turn with a wrench), kill switch off, SwC up, 10+ satellites.
+**Before each flight:** camera lens clean (a smudge hazes the picture and cuts the face range), battery strapped down (it fell out of contact in flight once), props firm (finger-tight nut plus an eighth of a turn with a wrench), kill switch off, SwC up, 10+ satellites.
 
 ## Safety
 - `face_follow.py` and `turret.py` **never arm, take off or switch modes.** The pilot takes off in Position (SwC up), then flips SwC to middle or down to hand over control, and flips back **up** to take it back.

@@ -61,6 +61,14 @@ g.add_argument("--height", type=int, default=480, help="use 360 with Camera Modu
 g.add_argument("--port", type=int, default=8000, help="video page port (0 = off)")
 g.add_argument("--rate", type=float, default=10.0,
                help="max frames per second (a Pi 4 on 32-bit Pi OS manages ~15 in face mode)")
+g.add_argument("--ev", type=float, default=1.0,
+               help="Pi camera exposure compensation in stops (+1 = twice as bright: faces against a bright sky)")
+g.add_argument("--exposure", choices=["normal", "short"], default="normal",
+               help="Pi camera: 'short' blurs less but came out a third darker indoors; in sun it changes little")
+g.add_argument("--hold", type=float, default=0.7,
+               help="face mode: seconds a lost face is still looked for where it was before giving up")
+g.add_argument("--relock", type=float, default=2.0,
+               help="face mode: seconds after that in which a face near the same spot is taken back at once")
 g = ap.add_argument_group("aiming")
 g.add_argument("--yaw-gain", type=float, default=1.5,
                help="deg/s of turn per degree the target is off (1.5: full 45 deg/s from 30 deg off)")
@@ -91,6 +99,9 @@ g.add_argument("--max-bursts", type=int, default=20, help="bursts per run (tank 
 g = ap.add_argument_group("testing")
 g.add_argument("--max-frames", type=int, default=0, help="stop after N frames (0 = run forever)")
 g.add_argument("--save", help="also write the annotated video to this .mp4 file")
+g.add_argument("--snapshots", help="while in control (or in --dry-run), save the annotated picture to this folder "
+                                   "once a second and whenever the target is lost; one subfolder per run")
+g.add_argument("--snapshot-limit", type=int, default=3000, help="delete the oldest runs beyond this many pictures")
 a = ap.parse_args()
 if a.burst > 1.0:
     raise SystemExit("--burst over 1 s is not allowed.")
@@ -118,8 +129,9 @@ if a.fire:
 
 detector = PersonDetector(a.model) if a.detect == "person" else FaceDetector(
     target=a.target, window=not a.no_window,
-    max_width=aim.face_frac(a.min_range, a.hfov) if a.min_range > 0 else None)
-cam = Camera(a.width, a.height, flip=a.flip, source=a.source)
+    max_width=aim.face_frac(a.min_range, a.hfov) if a.min_range > 0 else None,
+    miss_limit=max(1, round(a.hold * a.rate)), relock_frames=round(a.relock * a.rate))
+cam = Camera(a.width, a.height, flip=a.flip, source=a.source, ev=a.ev, short=a.exposure == "short")
 print(f"Camera: {cam.kind}", flush=True)
 rule = aim.FireRule(a.tolerance, a.lock_frames, a.min_height, a.cooldown, a.max_bursts)
 tracker = aim.HeadingTracker(a.yaw_gain, a.max_yaw, a.deadband, a.search)
@@ -149,6 +161,48 @@ def draw(frame, tgt, err, yaw_deg, status, firing):
     if firing:
         cv2.putText(frame, "FIRE", (W - 90, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 3)
 
+
+class Snapshots:
+    """Annotated pictures on the SD card, to see afterwards why a target was lost.
+    Files: <folder>/run_NNN/NNNNN_seen.jpg or _lost.jpg (the Pi's clock is unreliable, so numbered)."""
+
+    def __init__(self, folder, limit):
+        self.folder, self.limit = folder, limit
+        self.dir, self.n, self.last, self.seen = None, 0, 0.0, False
+
+    def _start(self):
+        os.makedirs(self.folder, exist_ok=True)
+        runs = sorted(d for d in os.listdir(self.folder) if d.startswith("run_"))
+        nxt = int(runs[-1][4:]) + 1 if runs else 1
+        total = sum(len(os.listdir(os.path.join(self.folder, d))) for d in runs)
+        while runs and total > self.limit:                 # free space: oldest runs first
+            old = os.path.join(self.folder, runs.pop(0))
+            total -= len(os.listdir(old))
+            for f in os.listdir(old):
+                os.remove(os.path.join(old, f))
+            os.rmdir(old)
+        self.dir = os.path.join(self.folder, f"run_{nxt:03d}")
+        os.makedirs(self.dir)
+        print(f"Snapshots: {self.dir}", flush=True)
+
+    def update(self, frame, seen, now):
+        lost_now = self.seen and not seen
+        self.seen = seen
+        if now - self.last < (0.3 if lost_now else 1.0):
+            return
+        try:
+            if self.dir is None:
+                self._start()
+            self.n += 1
+            cv2.imwrite(os.path.join(self.dir, f"{self.n:05d}_{'seen' if seen else 'lost'}.jpg"), frame,
+                        [cv2.IMWRITE_JPEG_QUALITY, 70])
+            self.last = now
+        except OSError as e:
+            print(f"Snapshot not saved: {e}", flush=True)
+            self.last = now
+
+
+snaps = Snapshots(a.snapshots, a.snapshot_limit) if a.snapshots else None
 
 # ---------------- Main loop ----------------
 print("Running. Ctrl+C to stop.", flush=True)
@@ -224,6 +278,8 @@ try:
         if dist is not None:
             status += f"  {dist:.1f} m" + ("" if in_range else " (too far)")
         draw(frame, tgt, err or 0.0, yaw_deg, status, firing)
+        if snaps and (in_ctrl or not vehicle):
+            snaps.update(frame, tgt is not None, now)
         if a.port:
             mjpeg.publish(frame)
         if a.save:
