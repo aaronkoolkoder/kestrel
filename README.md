@@ -18,14 +18,22 @@ The kestrel is the bird that can hang still in the wind, lock onto a target, and
 | OpenCV 4.6 on the Pi | ✅ working |
 | Live face detection in the browser | ✅ ~14 fps on a Pi 4 |
 | Recognizing distinct faces | ✅ tested on sample images; live enrollment next |
-| Pixhawk link + face follow | 🛠 code written, bench test next |
-| Turret mode (hover, turn to nearest person) | 🛠 code written; needs 64-bit Pi OS for person detection, then bench test |
+| Pixhawk link over TELEM2 (921600 baud) | ✅ working in flight |
+| Flying with the Pi on board | ✅ test flights December 2026, logs in [`logs/flight/`](logs/flight/) |
+| Turret mode: turn to face a person | ✅ tracked faces in flight (up to ~97 s, 240° of turning) |
+| Water gun | ✅ spray test on the ground, aim corrected; firing on (SwC middle), not yet fired in flight |
+| Face follow (SwC down) | 🛠 ground-tested switching; first flight next |
+| Carrying a full tank (150 ml) | ⚠️ only on a fully charged battery, short gentle flights (see [Flying](#flying)) |
+| Person detection (YOLO) | ⏸ needs 64-bit Pi OS; the drone uses face detection |
 
 ## Hardware
-- Raspberry Pi 4B running Raspberry Pi OS Bookworm (32-bit)
-- Raspberry Pi camera (OV5647 / Camera Module v1)
-- Holybro Pixhawk 6C Mini running PX4
-- A separate 5 V 3 A BEC to power the Pi on the drone
+- F450 frame, 2212 920 kV motors, 1045 props, 30 A ESCs
+- 3S 2500 mAh 60C LiPo (XT60)
+- Holybro Pixhawk 6C Mini running PX4 v1.16, GPS with compass on a mast
+- Raspberry Pi 4B running Raspberry Pi OS Bookworm (32-bit), powered by a separate 5 V 3 A UBEC, with a 30 mm fan
+- Wide-angle Raspberry Pi camera (OV5647, sold as 120°, measured 90° across)
+- Water gun: geared piston pump on GPIO18 through a MOSFET, its own 14500 500 mAh cell, ~150 ml tank
+- About 1.36 kg with the drone battery and an empty tank
 
 ## Layout
 ```
@@ -56,7 +64,10 @@ Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/
 | `flight/vehicle.py` | Pixhawk MAVLink link shared by `face_follow.py` and `turret.py` |
 | `flight/pump.py` | Water pump on GPIO18 through a MOSFET. Run it alone for a bench/LED test |
 | `flight/turret.service` | systemd unit that starts turret mode at boot |
-| `flight/turret-face-mode.conf` | Our drone's own settings on top of it: face mode, aim correction, 3 m firing limit |
+| `flight/turret-face-mode.conf` | Our drone's own settings on top of it: face mode, aim correction, 3 m firing limit, firing on, 100 bursts |
+| `flight/follow.service` | systemd unit for follow mode (slow test settings), started by the mode switch |
+| `flight/modeswitch.py`, `flight/modeswitch.service` | Runs turret or follow mode to match the RC mode switch (SwC) |
+| `flight/mode.sh` | Swap turret/follow by hand, or show which is running |
 | **firmware/** | |
 | `firmware/pixhawk/` | QGroundControl parameter files + instructions for the PX4 setup |
 | `firmware/arduino/serial_test/` | Arduino serial test sketch |
@@ -67,6 +78,7 @@ Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/
 | **scripts/** | |
 | `scripts/setup.sh` | Installs the Pi packages (needs internet) |
 | `scripts/usbnet.sh` | One-time boot script: lets a Mac control the Pi over a single USB-C cable, no Wi-Fi |
+| `logs/flight/` | PX4 flight logs (`.ulg`) with a table of what happened in each; contains GPS positions, so keep the repo private |
 | `docs/pi-wiring.webp` | Wiring diagram for the Pi header (see [Wiring](#wiring-pi-header)) |
 | `BREAKDOWN.md` | Plain-English guide to the project + the PX4 setup for teammates |
 
@@ -81,7 +93,7 @@ python3 flight/face_follow.py --dry-run --target Aaron
 Camera page won't load over a direct Ethernet cable? The Pi may only have an IPv6 address there, and the page is IPv4. Run `ssh -N -L 8000:127.0.0.1:8000 drone@raspberrypi.local` on the PC and open http://localhost:8000 instead.
 
 ## Turret mode (water gun)
-The drone holds its spot (Position hold from GPS, so **outdoors only**) and only turns (yaw) to keep the nearest person (biggest box) on the crosshair. It stays locked on that person and only switches when someone else's box is clearly bigger (`--switch-ratio`, default 1.3x), so two people at about the same distance don't make it twitch back and forth. When the person stays within ±5% of the crosshair for 5 frames in a row, it fires a 0.3 s burst. After that it waits 1.5 s and stops after 20 bursts.
+The drone holds its spot (Position hold from GPS, so **outdoors only**) and only turns (yaw) to keep the nearest person (biggest box) on the crosshair. It stays locked on that person and only switches when someone else's box is clearly bigger (`--switch-ratio`, default 1.3x), so two people at about the same distance don't make it twitch back and forth. When the person stays within ±5% of the crosshair for about half a second (8 frames at 15 fps), it fires a 0.3 s burst. After that it waits 1.5 s, and it stops after `--max-bursts` (default 20, about 6 s of spraying; our drone uses 100 so the tank runs out first).
 
 Person detection needs **64-bit Pi OS** (Ultralytics/PyTorch don't run on 32-bit). On 32-bit, use `--detect face`.
 The camera is mounted the right way up, so the commands below have no `--flip`. Add `--flip` only if the picture at :8000 is upside down.
@@ -95,7 +107,7 @@ python3 flight/turret.py --dry-run --fire                     # 3. bench: real p
 python3 flight/turret.py --device /dev/ttyAMA0                # 4. TELEM2, PROPS OFF: check status + yaw sign
 python3 flight/turret.py --device /dev/ttyAMA0 --fire         # 5. flight, after 1-4 work
 ```
-**Start automatically at boot** (no laptop at the field): `flight/turret.service` runs `flight/turret.py` (no `--fire`) whenever the Pi powers on, and retries every 5 s until the Pixhawk answers.
+**Start automatically at boot** (no laptop at the field): `flight/turret.service` runs `flight/turret.py` whenever the Pi powers on, and retries every 5 s until the Pixhawk answers. On its own it has no `--fire`; our drone's `flight/turret-face-mode.conf` adds `--fire`, so **unplug the pump battery to fly without spraying**.
 ```bash
 sudo cp ~/kestrel/flight/turret.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now turret
 journalctl -u turret -f          # watch it
@@ -186,16 +198,35 @@ Pin 1 is the corner pin at the SD-card end; even pins are the row along the boar
 
 PX4 parameters: see [`firmware/pixhawk/INSTRUCTIONS.txt`](firmware/pixhawk/INSTRUCTIONS.txt). Step 5 there (`step3_battery_motors_limits.params`) holds the flight settings from the December 2026 test flights: correct battery voltages, an automatic landing at 30% battery, the motors' full 2000 µs range, and gentle climb, tilt and speed limits for carrying the tank on 3S.
 
+## Flying
+**Mode switch (SwC, RC channel 5):**
+
+| SwC | PX4 | Pi | Sprays? |
+|---|---|---|---|
+| **up** | Position: the pilot flies | keeps running what it was | no |
+| middle | Offboard | turret mode: turn to the face, spray | yes, if the pump battery is plugged in |
+| down | Offboard | follow mode: keep 2.5 m from the face | never |
+
+Arm and take off with SwC **up**; flip **up** to take back control at any time. Swapping between middle and down takes about 5-7 s, while PX4 holds still in Position mode. Channel 6 is the kill switch.
+
+**Power (from the December 2026 flight logs):**
+- About 3.2-3.7 kg of thrust on a full battery with PWM max 2000 (about 6.8 g × (ESC fraction × volts)² per motor), falling as the battery drains. The old 1900 cap cost about 19%.
+- Empty it hovers at about 56-64% throttle on a full battery. A full 150 ml tank leaves about 2× thrust on a full battery, dropping below that halfway through: **water only on a fully charged pack, about 2 minutes, gentle, calm days.**
+- The packs sag 0.2-0.4 V per cell at hover (about 45 mΩ in total), so keep them warm in cold weather.
+- PX4 lands by itself at 30% battery and limits climb (1 m/s), tilt (25°) and speed (3 m/s): see step 5 of the PX4 setup.
+
+**Before each flight:** battery strapped down (it fell out of contact in flight once), props firm (finger-tight nut plus an eighth of a turn with a wrench), kill switch off, SwC up, 10+ satellites.
+
 ## Safety
-- `face_follow.py` **never arms, takes off or switches modes.** The pilot takes off, then flips the RC switch to **Offboard** to hand over control, and flips back to **Position** to take it back.
+- `face_follow.py` and `turret.py` **never arm, take off or switch modes.** The pilot takes off in Position (SwC up), then flips SwC to middle or down to hand over control, and flips back **up** to take it back.
 - No face in view → hover. Pi stops talking for 1 s → PX4 drops to Position mode. Moving the sticks → the pilot takes over instantly.
 - Turret mode: only spray people who agreed to it. Under Transport Canada basic rules, anyone within 30 m who isn't part of your crew counts as a bystander, so check how that applies before flying near the people you're targeting.
 - Test in this order: dry run → bench with **props off** → open field, low speed.
 - In Canada, follow Transport Canada drone rules (registration and pilot certificate over 250 g; keep 30 m from bystanders under basic operations).
 
 ## Tuning
-- `--distance 2.0`: metres to keep from the face (worked out from the face's size in the image). Under 1 m is refused.
-- `--max-fwd 1.5`, `--max-back 0.5`, `--max-yaw 45`: speed limits. Start low (`--max-fwd 0.5`) for the first flights.
+- `--distance 2.0`: metres to keep from the face (worked out from the face's size in the image). Under 1 m is refused. `flight/follow.service` uses 2.5.
+- `--max-fwd 1.5`, `--max-back 0.5`, `--max-yaw 45`: speed limits. `flight/follow.service` starts low: 0.5 forward, 0.3 back.
 - `--fwd-gain 1.0`: m/s forward per metre it's behind. `--yaw-gain 1.5`: deg/s of turn per degree the face is off.
 - **Fly at about 2 m.** With the camera level, a standing person's face is only in frame from 1.2 m away at 2.5 m up, 1.9 m at 3 m up and 3.3 m at 4 m up, and a new face is hard to detect beyond about 4 m.
 - `MATCH_THRESHOLD` in `vision/faces.py` (0.363): raise it if two people get confused.
