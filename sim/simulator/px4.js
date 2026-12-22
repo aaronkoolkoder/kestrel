@@ -105,15 +105,22 @@ class HoverGuess {
 
 // ---------- PX4's battery percentage ----------
 K.BatteryGauge = class {
-  constructor(P) { this.P = P; this.soc = null; this.used = 0; this.cell = null; this.Ri = P.BAT_R_INTERNAL >= 0 ? P.BAT_R_INTERNAL : 0.005; }
+  constructor(P) { this.P = P; this.soc = null; this.used = 0; this.cell = null; this.R = 0.005; }
+  // PX4's own estimate of the battery's resistance (recursive least squares), used when BAT1_R_INTERNAL is -1.
+  learn(V, I) {
+    if (!this.est) { this.est = [V, 0.015]; this.cov = [4.5, 0, 0, 0.3]; this.size = Math.hypot(4.5, 0.3); }
+    const [a, b, c, d] = this.cov, e = this.est, k = 0.95, p0 = a - I * b, p1 = c - I * d, div = k + p0 - I * p1, g0 = p0 / div, g1 = p1 / div, miss = V - (e[0] - I * e[1]);
+    const q0 = a - I * c, q1 = b - I * d, n = [(a - g0 * q0) / k, (b - g0 * q1) / k, (c - g1 * q0) / k, (d - g1 * q1) / k], size = Math.sqrt(n[0] ** 2 + 2 * n[2] ** 2 + n[3] ** 2);
+    if (size < this.size) { this.est = [e[0] + g0 * miss, e[1] + g1 * miss]; this.cov = n; this.size = size; this.R = Math.max(this.est[1] / 3, 0); } else e[0] = V + e[1] * I;
+  }
   step(dt, volts, amps) {                // volts and amps as the sensor reports them
-    const P = this.P, used = amps * dt / 3.6; this.used += used;
-    const c = volts / 3 + this.Ri * amps, cap = P.BAT_CAPACITY > 0 ? P.BAT_CAPACITY : 0;
-    this.cell = this.cell === null ? c : this.cell + (c - this.cell) * dt / (dt + 0.5);   // PX4 filters over ~0.5 s
+    const P = this.P, used = amps * dt / 3.6, cap = P.BAT_CAPACITY > 0 ? P.BAT_CAPACITY : 0; this.used += used;
+    if (P.BAT_R_INTERNAL < 0) this.learn(volts, amps); const c = volts / 3 + (P.BAT_R_INTERNAL < 0 ? this.R : P.BAT_R_INTERNAL) * amps;
+    this.cell = this.cell === null ? c : this.cell + (c - this.cell) * dt / (dt + 1);      // smoothed over 1 s
     const byVolt = lerp(this.cell, P.BAT_V_EMPTY, P.BAT_V_CHARGED, 0, 1);
     if (this.soc === null) this.soc = byVolt;
-    const w = 0.03 * (1 - byVolt);
     if (!cap) return this.soc = byVolt;      // no capacity set: PX4 goes by voltage alone
+    const w = 0.03 * (1 - byVolt);
     this.soc = Math.max(0, (1 - w) * this.soc + w * byVolt - used / cap); this.soc = Math.min(this.soc, Math.max(0, 1 - this.used / cap));
     return this.soc;
   }
@@ -132,7 +139,7 @@ K.Px4 = class {
     this.velInt = [0, 0, 0]; this.hover = P.MPC_THR_HOVER; this.guess = new HoverGuess(P); this.minThr = 0; this.midThr = P.MPC_THR_HOVER; this.accZ = 0;
     this.dv = [0, 0].map(() => new Smooth()); this.lastV = [0, 0]; this.tilt = P.MPC_TILTMAX_LND * RAD;
     this.take = 'disarmed'; this.ramp = 0; this.armTime = 0;
-    this.landed = true; this.contact = false; this.maybe = true; this.tc = this.tm = this.tl = 0;
+    this.landed = this.contact = this.maybe = true; this.tc = this.tm = this.tl = 9;
     this.gauge = new K.BatteryGauge(P); this.warn = 0; this.lowTimer = null; this.log = [];
     this.wander = o.wander === undefined ? 1 : o.wander; this.off = [0, 0, 0]; this.voff = [0, 0, 0];
     this.n = 0; this.t = 0; this.u = [0, 0, 0, 0]; this.home = 0; this.sp = {}; this.velSpOut = [0, 0, 0];
@@ -140,7 +147,9 @@ K.Px4 = class {
   }
   say(text) { this.log.push([this.t, text]); if (this.onSay) this.onSay(text); }
 
-  arm() { if (this.armed) return; this.armed = true; this.armTime = this.t; this.intg = [0, 0, 0]; this.velInt = [0, 0, 0]; this.landed = this.maybe = this.contact = true; this.home = this.est ? this.est.p[2] : 0; this.resetTask(); this.say('Armed'); }
+  arm() {
+    if (this.armed) return; if (this.gauge.soc !== null && this.gauge.soc < this.P.BAT_CRIT_THR) { this.say('Arming refused: battery too low'); return; }   // COM_ARM_BAT_MIN is -1 on the drone
+    this.armed = true; this.armTime = this.t; this.intg = [0, 0, 0]; this.velInt = [0, 0, 0]; this.landed = this.maybe = this.contact = true; this.home = this.est ? this.est.p[2] : 0; this.resetTask(); this.say('Armed'); }
   disarm(why) { if (!this.armed) return; this.armed = false; this.landed = true; this.lowTimer = null; this.say(why || 'Disarmed'); }
   setMode(m) {
     if (m === this.mode) return;
