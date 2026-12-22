@@ -25,3 +25,4 @@ The logs include GPS positions, so keep this repository private.
 | 15 | 2026-10-31 | 12 s log, motors armed, no takeoff | `log_15_2026-10-31-20-13-58.ulg` |
 | 16 | 2026-10-31 | 12 s log, motors armed, no takeoff | `log_16_2026-10-31-20-14-24.ulg` |
 | 17 | 2026-10-31 | 9 s log, motors armed, no takeoff | `log_17_2026-10-31-20-20-46.ulg` |
+| 18 | 2026-10-31 | 12 s log, motors armed, no takeoff | `log_18_2026-10-31-20-21-18.ulg` |
