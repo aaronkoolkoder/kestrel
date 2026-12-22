@@ -80,12 +80,17 @@ def extract(path):
 
     # Really flying: clearly up in the air while the motors carry the weight.
     air = (height > 0.35) & (pull > 7) & (np.hypot(vx, vy) < 25)
-    if top < 0.9 or air.sum() < 25 or top > 200:
-        return None
-    first, last = np.argmax(air), len(air) - 1 - np.argmax(air[::-1])
-    x0, y0 = x[max(0, first - 15)], y[max(0, first - 15)]
     q = np.array(at("vehicle_attitude", [f"q[{i}]" for i in range(4)], 20))
     roll, pitch, yaw = euler(q.T)
+    # After it tips over, the Pixhawk's height and position are nonsense: that part isn't flying.
+    over = np.maximum(np.abs(roll), np.abs(pitch))[::2][:len(air)] > math.radians(50)
+    if over.any() and air[:np.argmax(over)].any():
+        air[np.argmax(over):] = False
+    if top < 0.9 or air.sum() < 15 or top > 200:
+        return None
+    first, last = np.argmax(air), len(air) - 1 - np.argmax(air[::-1])
+    top = height[:last + 1].max()
+    x0, y0 = x[max(0, first - 15)], y[max(0, first - 15)]
     tilt = np.cos(roll[::2][:len(pull)]) * np.cos(pitch[::2][:len(pull)])
     n = min(len(tilt), len(pull))
     calm = air[:n] & (np.abs(vz[:n]) < 0.5) & (np.abs(az[:n]) < 1.5) & (tilt[:n] > 0.95) & (height[:n] > 0.6)

@@ -20,9 +20,9 @@ button[aria-pressed=true],button[aria-checked=true]{background:var(--ink);border
 .row{display:flex;gap:6px;margin:8px 0}.row>button{flex:1;padding:7px 4px}
 label{display:block;margin:10px 0 2px;font-size:14px}label b{float:right;font-weight:600;font-variant-numeric:tabular-nums}
 input[type=range]{width:100%;margin:2px 0;accent-color:var(--ink);height:24px}select{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:#fff}
-#nums{left:12px;top:70px;display:grid;grid-template-columns:auto auto;gap:3px 14px;font-variant-numeric:tabular-nums;font-size:14px;min-width:190px}
+#nums{left:12px;top:70px;display:grid;gap:3px;font-variant-numeric:tabular-nums;font-size:14px;min-width:200px}.n{display:flex;justify-content:space-between;gap:14px;white-space:nowrap}
 #nums span{color:var(--soft)}#nums b{text-align:right;font-weight:600}#nums .r{color:var(--real)}#nums .s{color:var(--sim)}
-#motors{grid-column:1/3;display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;margin-top:6px}
+#motors{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;margin-top:6px}
 .m{font-size:12px;color:var(--soft)}.m i{display:block;height:6px;border-radius:3px;background:#e3e7ea;overflow:hidden;margin-top:2px;position:relative}.m i u{display:block;height:100%;width:0;background:var(--ink)}.m i u.hot{background:var(--bad)}.m em{float:right;font-style:normal;color:var(--ink)}
 #say{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:8px;padding:8px 14px;max-width:min(440px,60vw);text-align:center;opacity:0;transition:opacity .25s;pointer-events:none}#say.on{opacity:.95}
 .stick{position:fixed;bottom:18px;width:132px;height:132px;border-radius:50%;background:rgba(255,255,255,.62);box-shadow:0 1px 8px rgba(20,30,20,.16);touch-action:none;cursor:grab}
@@ -31,7 +31,7 @@ input[type=range]{width:100%;margin:2px 0;accent-color:var(--ink);height:24px}se
 #s1{left:22px}#s2{left:176px}
 #play{left:12px;bottom:12px;right:316px;display:flex;gap:10px;align-items:center;padding:10px 12px}#play canvas{flex:1;height:92px;min-width:0;cursor:pointer;touch-action:none}#play .col{display:flex;flex-direction:column;gap:6px}
 [hidden]{display:none!important}
-@media(max-width:760px){#side{left:8px;right:8px;top:auto;bottom:0;width:auto;max-height:36%;border-radius:12px 12px 0 0;padding-bottom:20px}#top{left:8px;top:8px}#nums{left:8px;top:62px;font-size:12.5px;padding:8px 10px;gap:1px 10px;min-width:0}#say{top:62px;left:auto;right:8px;transform:none;max-width:46vw;font-size:13px}
+@media(max-width:760px){#side{left:8px;right:8px;top:auto;bottom:0;width:auto;max-height:36%;border-radius:12px 12px 0 0;padding-bottom:20px}#top{left:8px;top:8px}#nums{left:8px;right:8px;top:64px;font-size:12.5px;line-height:1.25;padding:7px 10px;grid-template-columns:repeat(4,1fr);gap:4px 8px;min-width:0}.n{display:block}.n>span{display:block;font-size:11px}#motors{grid-template-columns:repeat(4,1fr);gap:8px;margin-top:2px}.m{font-size:10.5px;white-space:nowrap;letter-spacing:-.01em}#say{top:186px;max-width:80vw;font-size:14px}
  .stick{bottom:calc(36% + 22px);width:112px;height:112px}.stick i{left:33px;top:33px;width:46px;height:46px}#s1{left:12px}#s2{left:auto;right:12px}#play{left:8px;right:8px;bottom:calc(36% + 8px);padding:8px}#play canvas{height:70px}}
 @media(max-height:560px) and (min-width:761px){.stick{width:108px;height:108px}.stick i{left:31px;top:31px;width:46px;height:46px}#s2{left:146px}}
 @media(prefers-reduced-motion:reduce){#say{transition:none}}
@@ -56,7 +56,7 @@ input[type=range]{width:100%;margin:2px 0;accent-color:var(--ink);height:24px}se
     <label>Wind <b id="oWind"></b><input id="wind" type="range" min="0" max="9" step="0.5"></label>
     <label>Battery slid back <b id="oShift"></b><input id="shift" type="range" min="0" max="6" step="1"></label>
     <label>Rear-right motor <b id="oWeak"></b><input id="weak" type="range" min="50" max="100" step="5"></label>
-    <label for="setup">Pixhawk settings</label><select id="setup"><option value="now">Now (motor limit 2000)</option><option value="fix">Now, with the battery reading fixed</option><option value="old">Before December 19 (limit 1900)</option></select>
+    <label for="setup">Pixhawk settings</label><select id="setup"><option value="now">Now (motor limit 2000)</option><option value="fix">Now, with the suggested battery settings</option><option value="old">Before December 19 (limit 1900)</option></select>
     <label><input id="pump" type="checkbox"> Pump battery plugged in</label>
     <p>Keys: W S up and down, A D turn, arrows move, Space arm, 1 2 3 switch C. Hold Shift for full stick.</p>
   </div>

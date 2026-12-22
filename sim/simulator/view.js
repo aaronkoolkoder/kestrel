@@ -59,22 +59,29 @@ K.View = class {
   constructor(canvas) { this.cv = canvas; this.g = canvas.getContext('2d', { alpha: false }); this.az = 0.5; this.el = 0.28; this.dist = 3.2; this.look = [0, 0, -0.5]; this.spin = 0; this.resize(); }
   resize() {
     const r = this.cv.getBoundingClientRect(), k = Math.min(globalThis.devicePixelRatio || 1, 1.5);
-    this.W = Math.max(50, r.width); this.H = Math.max(50, r.height); this.cv.width = Math.round(this.W * k); this.cv.height = Math.round(this.H * k); this.k = k;
+    this.W = Math.max(50, r.width); this.H = Math.max(50, r.height); this.k = k; this.room(0, 0, this.W, this.H);
+    const w = Math.round(this.W * k), h = Math.round(this.H * k); if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }   // setting a size blanks the picture
   }
+  room(x0, y0, x1, y1) { this.cx = (x0 + x1) / 2; this.cy = (y0 + y1) / 2; this.fw = x1 - x0; this.fh = y1 - y0; }   // the part no panel covers
   orbit() {                               // camera circling the point it looks at
     const ce = Math.cos(this.el), se = Math.sin(this.el), f = [ce * Math.cos(this.az), ce * Math.sin(this.az), se];
     let c = [0, 1, 2].map(i => this.look[i] - f[i] * this.dist); if (c[2] > -0.08) c[2] = -0.08;
     this.aim(c, f, [-Math.sin(this.az), Math.cos(this.az), 0], 0.95 * Math.min(this.W * 1.15, this.H * 1.5) / 1.5);
   }
   onboard(p, q, tilt) {                   // what the drone's own camera sees
-    const f = qrot(q, [Math.cos(tilt), 0, Math.sin(tilt)]); this.aim([0, 1, 2].map(i => p[i] + qrot(q, [0.1, 0, -0.03])[i]), f, qrot(q, [0, 1, 0]), this.W / 2);
+    const f = qrot(q, [Math.cos(tilt), 0, Math.sin(tilt)]); this.aim([0, 1, 2].map(i => p[i] + qrot(q, [0.1, 0, -0.03])[i]), f, qrot(q, [0, 1, 0]), this.frame().w / 2);
+  }
+  frame() { const w = Math.min(this.fw * 0.96, this.fh * 0.92 * 4 / 3); return { w, h: w * 0.75, x: this.cx - w / 2, y: this.cy - w * 0.375 }; }   // the camera's 4:3 picture
+  matte(text) {                          // dim everything outside the camera's picture
+    const g = this.g, r = this.frame(); g.fillStyle = 'rgba(20,28,36,.55)'; g.beginPath(); g.rect(0, 0, this.W, this.H); g.rect(r.x, r.y, r.w, r.h); g.fill('evenodd'); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(r.x, r.y, r.w, r.h);
+    g.font = '12px system-ui, sans-serif'; g.textAlign = 'left'; const w = Math.min(r.w - 12, g.measureText(text).width + 14); g.fillStyle = 'rgba(20,28,36,.72)'; g.fillRect(r.x + 6, r.y + r.h - 26, w, 20); g.fillStyle = '#fff'; g.fillText(text, r.x + 13, r.y + r.h - 12, w - 14);
   }
   aim(c, f, r, F) { this.c = c; this.f = f; this.r = r; this.d = cross(f, r); this.F = F; }
   cam(p) { const a = p[0] - this.c[0], b = p[1] - this.c[1], e = p[2] - this.c[2]; return [a * this.r[0] + b * this.r[1] + e * this.r[2], a * this.d[0] + b * this.d[1] + e * this.d[2], a * this.f[0] + b * this.f[1] + e * this.f[2]]; }
-  scr(q) { return [this.W / 2 + this.F * q[0] / q[2], this.H / 2 + this.F * q[1] / q[2]]; }
+  scr(q) { return [this.cx + this.F * q[0] / q[2], this.cy + this.F * q[1] / q[2]]; }
   begin() {
     const g = this.g; g.setTransform(this.k, 0, 0, this.k, 0, 0); this.items = [];
-    const hy = Math.abs(this.f[2]) > 0.999 ? -1e4 : this.H / 2 - this.F * Math.tan(Math.asin(clamp(this.f[2], -1, 1)));
+    const hy = Math.abs(this.f[2]) > 0.999 ? -1e4 : this.cy - this.F * Math.tan(Math.asin(clamp(this.f[2], -1, 1)));
     const s = g.createLinearGradient(0, hy - this.H * 0.9, 0, hy); s.addColorStop(0, '#8fbbe0'); s.addColorStop(1, '#e6eff5'); g.fillStyle = s; g.fillRect(0, 0, this.W, this.H);
     const far = 900, x = this.c[0], y = this.c[1];
     this.path([[x - far, y - far, 0], [x + far, y - far, 0], [x + far, y + far, 0], [x - far, y + far, 0]], '#a9bd92');
@@ -126,6 +133,6 @@ K.View = class {
     }
     this.items = [];
   }
-  label(p, text, col) { const q = this.cam(p); if (q[2] < 0.1) return; const [x, y] = this.scr(q), g = this.g; g.font = '600 12px system-ui, sans-serif'; g.textAlign = 'center'; const w = g.measureText(text).width + 12; g.fillStyle = 'rgba(255,255,255,.86)'; g.beginPath(); g.roundRect ? g.roundRect(x - w / 2, y - 26, w, 18, 5) : g.rect(x - w / 2, y - 26, w, 18); g.fill(); g.fillStyle = col; g.fillText(text, x, y - 13); }
+  label(p, text, col) { const q = this.cam(p); if (q[2] < 0.1) return; const at = this.scr(q), g = this.g, x = at[0], y = Math.max(at[1], this.cy - this.fh / 2 + 30); g.font = '600 12px system-ui, sans-serif'; g.textAlign = 'center'; const w = g.measureText(text).width + 12; g.fillStyle = 'rgba(255,255,255,.86)'; g.beginPath(); g.roundRect ? g.roundRect(x - w / 2, y - 26, w, 18, 5) : g.rect(x - w / 2, y - 26, w, 18); g.fill(); g.fillStyle = col; g.fillText(text, x, y - 13); }
 };
 })();
