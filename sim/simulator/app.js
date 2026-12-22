@@ -34,7 +34,7 @@ function buttons() {
 }
 
 // ---------- real flights ----------
-const NOTES = { 100: 'The battery ran empty in this one: 8.2 V at the end, then the motors faded.', 101: 'Full tank. The rear-right motor had to work harder and harder before the flip. The simulated drone, with four healthy motors, stays up.' };
+const NOTES = { 100: 'The battery ran empty in this one: 8.2 V at the end, then the motors faded.', 101: 'Full tank, and the battery had no strap. The weight crept about 8 mm to the right, as if the battery slid about 6 cm, so the rear-right motor worked harder. That alone does not flip the simulated drone, so the cause of the flip is still open.' };
 let flight = null, T = 0, playing = false, speed = 1, twin = [], cache = {}, job = 0;
 function load(n) {
   const go = () => { flight = KestrelFlights[n]; T = 0; playing = false; $('bPlay').textContent = 'Play'; about(); fly(++job); wake(); };
