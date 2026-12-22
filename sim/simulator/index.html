@@ -3,75 +3,137 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14181d">
 <title>Kestrel simulator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314181d'/%3E%3Cpath d='M9 9l14 14M23 9L9 23' stroke='%23fff' stroke-width='2.4'/%3E%3Cg fill='none' stroke-width='2.4'%3E%3Cpath stroke='%23e5483b' d='M9 5a4 4 0 1 0 .01 0zM23 5a4 4 0 1 0 .01 0z'/%3E%3Cpath stroke='%23fff' d='M9 19a4 4 0 1 0 .01 0zM23 19a4 4 0 1 0 .01 0z'/%3E%3C/g%3E%3C/svg%3E">
 <style>
-:root{--ink:#1b232c;--soft:#5b6672;--line:#d5dbe0;--panel:rgba(255,255,255,.93);--real:#c4491d;--sim:#1f6fd1;--bad:#b3261e}
+:root{--ink:#f3f6f8;--soft:#a9b4be;--fill:rgba(255,255,255,.08);--line:rgba(255,255,255,.1);--panel:rgba(18,22,27,.9);--real:#ff9a6b;--sim:#74b8ff;--bad:#ff6a5c;--good:#58d68d;--peek:150px}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
-body{font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#a9bd92;overflow:hidden;-webkit-user-select:none;user-select:none}
-canvas#scene{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
-button,select,input{font:inherit;color:inherit}
-button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;cursor:pointer;min-height:38px}
-button:hover{border-color:#9aa5af}button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible{outline:3px solid #7fb2f0;outline-offset:1px}
-button[aria-pressed=true],button[aria-checked=true]{background:var(--ink);border-color:var(--ink);color:#fff}
-.panel{position:fixed;background:var(--panel);border-radius:12px;padding:12px 14px;box-shadow:0 1px 8px rgba(20,30,20,.14)}
-#top{left:12px;top:12px;display:flex;gap:6px;padding:6px}
-#side{right:12px;top:12px;width:292px;max-height:calc(100% - 24px);overflow:auto;-webkit-user-select:text;user-select:text}
-#side h2{font-size:15px;margin:0 0 8px}#side p{margin:8px 0;color:var(--soft);font-size:14px}
-.row{display:flex;gap:6px;margin:8px 0}.row>button{flex:1;padding:7px 4px}
-label{display:block;margin:10px 0 2px;font-size:14px}label b{float:right;font-weight:600;font-variant-numeric:tabular-nums}
-input[type=range]{width:100%;margin:2px 0;accent-color:var(--ink);height:24px}select{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:#fff}
-#nums{left:12px;top:70px;display:grid;gap:3px;font-variant-numeric:tabular-nums;font-size:14px;min-width:200px}.n{display:flex;justify-content:space-between;gap:14px;white-space:nowrap}
-#nums span{color:var(--soft)}#nums b{text-align:right;font-weight:600}#nums .r{color:var(--real)}#nums .s{color:var(--sim)}
-#motors{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;margin-top:6px}
-.m{font-size:12px;color:var(--soft)}.m i{display:block;height:6px;border-radius:3px;background:#e3e7ea;overflow:hidden;margin-top:2px;position:relative}.m i u{display:block;height:100%;width:0;background:var(--ink)}.m i u.hot{background:var(--bad)}.m em{float:right;font-style:normal;color:var(--ink)}
-#say{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:8px;padding:8px 14px;max-width:min(440px,60vw);text-align:center;opacity:0;transition:opacity .25s;pointer-events:none}#say.on{opacity:.95}
-.stick{position:fixed;bottom:18px;width:132px;height:132px;border-radius:50%;background:rgba(255,255,255,.62);box-shadow:0 1px 8px rgba(20,30,20,.16);touch-action:none;cursor:grab}
-.stick::before,.stick::after{content:"";position:absolute;background:rgba(27,35,44,.16)}.stick::before{left:50%;top:14px;bottom:14px;width:1px}.stick::after{top:50%;left:14px;right:14px;height:1px}
-.stick i{position:absolute;left:41px;top:41px;width:50px;height:50px;border-radius:50%;background:var(--ink);z-index:1}.stick small{position:absolute;left:0;right:0;bottom:-15px;text-align:center;font-size:11px;color:#2d3a28}
-#s1{left:22px}#s2{left:176px}
-#play{left:12px;bottom:12px;right:316px;display:flex;gap:10px;align-items:center;padding:10px 12px}#play canvas{flex:1;height:92px;min-width:0;cursor:pointer;touch-action:none}#play .col{display:flex;flex-direction:column;gap:6px}
-[hidden]{display:none!important}
-@media(max-width:760px){#side{left:8px;right:8px;top:auto;bottom:0;width:auto;max-height:36%;border-radius:12px 12px 0 0;padding-bottom:20px}#top{left:8px;top:8px}#nums{left:8px;right:8px;top:64px;font-size:12.5px;line-height:1.25;padding:7px 10px;grid-template-columns:repeat(4,1fr);gap:4px 8px;min-width:0}.n{display:block}.n>span{display:block;font-size:11px}#motors{grid-template-columns:repeat(4,1fr);gap:8px;margin-top:2px}.m{font-size:10.5px;white-space:nowrap;letter-spacing:-.01em}#say{top:186px;max-width:80vw;font-size:14px}
- .stick{bottom:calc(36% + 22px);width:112px;height:112px}.stick i{left:33px;top:33px;width:46px;height:46px}#s1{left:12px}#s2{left:auto;right:12px}#play{left:8px;right:8px;bottom:calc(36% + 8px);padding:8px}#play canvas{height:70px}}
-@media(max-height:560px) and (min-width:761px){.stick{width:108px;height:108px}.stick i{left:31px;top:31px;width:46px;height:46px}#s2{left:146px}}
-@media(prefers-reduced-motion:reduce){#say{transition:none}}
+body{font:14px/1.4 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;color:var(--ink);background:#8fb0cf;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;color-scheme:dark}
+canvas#scene{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block;cursor:grab}canvas#scene:active{cursor:grabbing}
+button,select,input{font:inherit;color:inherit}[hidden]{display:none!important}
+:focus-visible{outline:2px solid #8cc5ff;outline-offset:2px}
+.panel{position:fixed;background:var(--panel);border-radius:14px;box-shadow:0 0 0 1px rgba(255,255,255,.06) inset,0 6px 24px rgba(8,14,20,.28)}
+
+button{border:0;background:var(--fill);border-radius:9px;padding:0 13px;height:38px;cursor:pointer;font-weight:550;transition:background .12s,transform .1s}
+button:hover{background:rgba(255,255,255,.14)}button:active{transform:scale(.97)}button:disabled{opacity:.38;cursor:default;transform:none}
+button.main{background:var(--ink);color:#12161a}button.main:hover{background:#fff}
+button.kill{background:#c93a2f;color:#fff}button.kill:hover{background:#dc463a}button.kill:disabled{background:var(--fill);color:var(--ink)}
+.seg{display:flex;background:rgba(255,255,255,.07);border-radius:10px;padding:3px;gap:2px}.seg button{flex:1;height:32px;padding:0 8px;border-radius:7px;background:none;color:var(--soft);white-space:nowrap}
+.seg button:hover{color:var(--ink)}.seg button[aria-checked=true],.seg button[aria-pressed=true]{background:var(--ink);color:#12161a}
+
+#top{left:12px;top:12px;display:flex;gap:6px;padding:5px}#top .seg{background:none;padding:0}#top button{height:34px;padding:0 13px}#bView[aria-pressed=true]{background:var(--ink);color:#12161a}
+
+#nums{left:12px;top:68px;width:232px;padding:13px 15px 14px;font-variant-numeric:tabular-nums}
+#state{display:flex;align-items:center;gap:8px;font-weight:600}#state i{width:8px;height:8px;border-radius:50%;background:#77828c}#state[data-on=yes] i{background:var(--good)}#state[data-on=pi] i{background:var(--sim)}#state[data-on=bad] i{background:var(--bad)}#state span{margin-left:auto;font-weight:400;color:var(--soft)}
+.big{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;margin:9px 0 12px}.big b{display:block;font-size:27px;line-height:1.05;font-weight:600;letter-spacing:-.025em}.big span{font-size:12px;color:var(--soft)}
+.bar{display:grid;grid-template-columns:1fr auto;margin-top:7px;font-size:13px}.bar span{color:var(--soft)}.bar b{font-weight:600}.bar i{grid-column:1/-1;height:4px;margin-top:4px;border-radius:2px;background:rgba(255,255,255,.13);overflow:hidden}.bar u{display:block;height:100%;border-radius:2px;background:var(--ink);transform-origin:0 0}.bar u.low{background:#ffc24b}.bar u.out{background:var(--bad)}
+table{width:100%;border-spacing:0;margin-top:8px}th,td{padding:3px 0;text-align:right;font-weight:600}th{font-size:12px}th:first-child,td:first-child{text-align:left;font-weight:400;color:var(--soft)}.r{color:var(--real)}.s{color:var(--sim)}#nReal.alone .s{display:none}
+#motors{display:block;width:100%;margin-top:14px}#motors text{font-size:15px;font-weight:600;fill:var(--ink);text-anchor:middle}#motors .t,#motors .u,#motors .w{fill:none;stroke-width:4.5;transform:rotate(-90deg)}#motors .t{stroke:rgba(255,255,255,.13)}#motors .u{stroke:var(--ink);stroke-linecap:round}#motors .w{stroke:var(--sim);stroke-width:3;stroke-linecap:round}#motors.two .u{stroke:var(--real)}#motors .u.hot{stroke:var(--bad)}
+#pads{display:flex;align-items:center;gap:12px;margin-top:12px;color:var(--soft)}#pads span{flex:1}#pads div{position:relative;width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.08)}#pads i{position:absolute;left:20px;top:20px;width:12px;height:12px;border-radius:50%;background:var(--real)}
+
+#side{right:12px;top:12px;width:300px;max-height:calc(100% - 24px);overflow:auto;padding:14px;-webkit-user-select:text;user-select:text;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.25) transparent}
+#side h2{font-size:13px;font-weight:600;margin:18px 0 7px}#side p{margin:9px 0 0;color:var(--soft)}#side p:empty{display:none}
+.acts{display:grid;grid-template-columns:1.25fr 1fr 1.25fr;gap:7px}.acts button{padding:0 6px}
+#piSays::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:#77828c}#piSays[data-on=yes]::before{background:var(--good)}#piSays[data-on=wet]::before{background:var(--sim)}
+.set{margin-top:16px;padding-top:6px;border-top:1px solid var(--line)}
+label{display:block;margin-top:9px;color:var(--soft)}label b{float:right;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;display:block;width:100%;height:24px;margin:0;background:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--ink) var(--v,0%),rgba(255,255,255,.17) var(--v,0%))}input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-7px;border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.45)}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:rgba(255,255,255,.17)}input[type=range]::-moz-range-progress{height:4px;border-radius:2px;background:var(--ink)}input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#fff}
+.tick{display:flex;align-items:center;justify-content:space-between;min-height:30px;cursor:pointer}input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:38px;height:23px;margin:0;border-radius:12px;background:rgba(255,255,255,.18);position:relative;cursor:pointer;transition:background .16s}input[type=checkbox]::after{content:"";position:absolute;left:2.5px;top:2.5px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .16s}input[type=checkbox]:checked{background:#3f9c68}input[type=checkbox]:checked::after{transform:translateX(15px)}
+select{-webkit-appearance:none;appearance:none;width:100%;height:38px;margin-top:5px;padding:0 34px 0 12px;border:0;border-radius:9px;background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23a9b4be' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E") no-repeat right 13px center;color:var(--ink);font-weight:550;cursor:pointer}select option{background:#1c2127}
+details{border-top:1px solid var(--line);margin-top:13px}details+details{margin-top:11px}summary{list-style:none;display:flex;align-items:center;justify-content:space-between;padding:11px 0 0;cursor:pointer;color:var(--soft)}summary::-webkit-details-marker{display:none}summary:hover{color:var(--ink)}summary::after{content:"";width:7px;height:7px;margin:-4px 4px 0;border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:rotate(45deg);transition:transform .16s}details[open]>summary::after{transform:translateY(4px) rotate(225deg)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:10px 0 0;color:var(--soft)}dt{display:flex;gap:4px}dd{margin:0}kbd{font-family:inherit;font-size:12px;line-height:20px;font-weight:600;min-width:21px;padding:0 5px;text-align:center;border-radius:5px;background:rgba(255,255,255,.13);color:var(--ink)}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:8px}.facts.two{grid-template-columns:1fr 1fr}.facts div{background:var(--fill);border-radius:9px;padding:8px 10px}.facts b{display:block;font-size:17px;line-height:1.2;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap}.facts div>span{display:block;font-size:12px;line-height:1.3;color:var(--soft)}
+#grab{display:none}
+
+.stick{position:fixed;bottom:16px;width:138px;height:138px;border-radius:50%;background:rgba(18,22,27,.62);box-shadow:0 0 0 1.5px rgba(255,255,255,.16) inset,0 6px 24px rgba(8,14,20,.25);touch-action:none;cursor:grab}.stick:active{cursor:grabbing}#s1{left:12px}#s2{left:164px}
+.stick i{position:absolute;left:43px;top:43px;width:52px;height:52px;border-radius:50%;background:radial-gradient(circle at 38% 30%,#fff,#cfd6dc);box-shadow:0 3px 10px rgba(0,0,0,.4)}.stick em{position:absolute;font-size:12px;line-height:16px;font-weight:600;font-style:normal;color:rgba(255,255,255,.72);pointer-events:none}.stick em::before{content:attr(data-key)}
+.stick em:nth-of-type(1){top:8px;left:0;right:0;text-align:center}.stick em:nth-of-type(2){bottom:8px;left:0;right:0;text-align:center}.stick em:nth-of-type(3){left:12px;top:61px}.stick em:nth-of-type(4){right:12px;top:61px}@media(pointer:coarse){.stick em{font-size:11px}.stick em::before{content:attr(data-word)}.stick em:nth-of-type(3){left:8px}.stick em:nth-of-type(4){right:8px}}
+
+#play{left:12px;bottom:12px;right:324px;display:flex;gap:12px;align-items:center;padding:10px 14px 8px 12px}#play canvas{flex:1;height:96px;min-width:0;cursor:pointer;touch-action:none}#play .col{display:grid;gap:8px;justify-items:center}#bPlay{width:48px;height:48px;padding:0;border-radius:50%;display:grid;place-items:center}#bPlay svg{width:20px;height:20px;fill:currentColor}#bSpeed{height:28px;padding:0;width:48px;font-size:13px}
+#say{position:fixed;left:50%;top:16px;transform:translate(-50%,-6px);background:var(--panel);border-radius:20px;padding:9px 17px;max-width:min(420px,60vw);text-align:center;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none}#say.on{opacity:1;transform:translate(-50%,0)}
+#lens{position:fixed;pointer-events:none;border-radius:4px;box-shadow:0 0 0 1.5px rgba(255,255,255,.55),0 0 0 300vmax rgba(9,12,15,.8)}#lens b{position:absolute;left:10px;top:9px;background:rgba(9,12,15,.62);border-radius:6px;padding:3px 9px;font-size:13px;font-weight:550}#face{position:absolute;left:0;top:0;border:2px solid var(--good);border-radius:4px}
+.tag{position:fixed;left:0;top:0;padding:2px 9px;border-radius:10px;font-size:12px;font-weight:600;pointer-events:none;background:rgba(14,18,22,.72);white-space:nowrap}
+#no3d{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);width:min(340px,80vw);padding:16px 18px;text-align:center}
+
+@media(max-width:760px) and (min-height:431px){
+ #top{left:8px;right:8px;top:8px}#top .seg{flex:1}#top button{padding:0 8px;height:36px}#bView{flex:none}
+ #nums{left:8px;right:8px;top:62px;width:auto;padding:10px 13px 11px;display:grid;grid-template-columns:1fr 118px;column-gap:16px;align-items:start}#state,#nFly,#nReal{grid-column:1}#motors{grid-column:2;grid-row:1/4;margin:0;align-self:center}#pads{display:none}
+ .big{margin:5px 0 3px}.big b{font-size:22px}.big span{font-size:11px}.bar{margin-top:4px;font-size:12px}.bar i{margin-top:2px}#nFly{min-width:0}table{margin-top:3px;font-size:12.5px}th,td{padding:1px 0}
+ #side{left:0;right:0;top:auto;bottom:0;width:auto;max-height:82%;border-radius:18px 18px 0 0;padding:0 14px calc(18px + env(safe-area-inset-bottom));overflow:hidden;touch-action:pan-y;background:#161b20;box-shadow:0 -4px 24px rgba(8,14,20,.3)}#side.open{overflow:auto}#grab{display:block;position:sticky;top:0;z-index:1;width:calc(100% + 28px);margin:0 -14px;height:24px;border-radius:18px 18px 0 0;background:#161b20;touch-action:none}#grab:active{transform:none}#grab i{display:block;width:38px;height:5px;margin:0 auto;border-radius:3px;background:rgba(255,255,255,.3)}
+ #keys{display:none}#side h2{margin:12px 0 6px}.acts button{height:42px}.seg button{height:36px}
+ .stick{bottom:calc(var(--peek) + 14px);width:120px;height:120px}.stick i{left:35px;top:35px;width:50px;height:50px}.stick em:nth-of-type(3),.stick em:nth-of-type(4){top:52px}#s1{left:12px}#s2{left:auto;right:12px}
+ #play{left:8px;right:8px;bottom:calc(var(--peek) + 8px);padding:8px 10px 6px}#play canvas{height:78px}#say{top:auto;bottom:calc(var(--peek) + 148px);max-width:84vw}#lens b{font-size:12px}
+}
+@media(max-height:620px) and (min-width:761px){#pads{display:none}.stick{width:112px;height:112px}.stick i{left:32px;top:32px;width:48px;height:48px}.stick em:nth-of-type(3),.stick em:nth-of-type(4){top:48px}#s1{left:252px}#s2{left:376px}#motors{margin-top:8px}}
+@media(max-height:430px){#nums{top:62px;width:206px;padding:9px 13px 11px}#motors,#pads{display:none}.big{margin:5px 0 3px}.big b{font-size:22px}.bar{margin-top:4px;font-size:12px}.bar i{margin-top:2px}#side{width:272px}#s1,#s2{bottom:10px}#s1{left:12px}#s2{left:auto;right:296px}#play{right:296px;padding:6px 12px 5px 10px}#play canvas{height:72px}}      /* a phone held sideways */
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important}}
 </style>
 </head>
 <body>
 <canvas id="scene" aria-label="3D view of the drone. Drag to look around, scroll to zoom."></canvas>
-<nav id="top" class="panel"><button id="tFly" aria-pressed="true">Fly</button><button id="tReal" aria-pressed="false">Real flights</button><button id="bView">Drone's camera</button></nav>
-<section id="nums" class="panel" aria-label="Instruments"></section>
+<div id="lens" hidden><b id="lensText"></b><i id="face" hidden></i></div><span id="tagR" class="tag r" hidden>Real</span><span id="tagS" class="tag s" hidden>Simulated</span>
+<p id="no3d" class="panel" hidden>This browser can't draw the 3D view (it needs WebGL 2). The rest still works.</p>
+
+<nav id="top" class="panel"><div class="seg"><button id="tFly" aria-pressed="true">Fly</button><button id="tReal" aria-pressed="false">Real flights</button></div><button id="bView" aria-pressed="false">Drone's camera</button></nav>
+
+<section id="nums" class="panel" aria-label="Instruments">
+  <div id="state"><i></i><b id="vMode"></b><span id="vTime"></span></div>
+  <div id="nFly">
+    <div class="big"><div><b id="vH"></b><span>m high</span></div><div><b id="vV"></b><span>m/s</span></div><div><b id="vD"></b><span>m to person</span></div></div>
+    <div class="bar"><span>Pixhawk shows</span><b id="vShow"></b><i><u id="uShow"></u></i></div>
+    <div class="bar"><span>Really left</span><b id="vLeft"></b><i><u id="uLeft"></u></i></div>
+    <div class="bar" id="rWater"><span>Water</span><b id="vWater"></b><i><u id="uWater"></u></i></div>
+  </div>
+  <table id="nReal" hidden><tr><th></th><th class="r">Real</th><th class="s">Simulated</th></tr><tr><td>Height</td><td id="rH" class="r"></td><td id="sH" class="s"></td></tr><tr><td>Battery</td><td id="rB" class="r"></td><td id="sB" class="s"></td></tr><tr><td>Motors</td><td id="rM" class="r"></td><td id="sM" class="s"></td></tr></table>
+  <svg id="motors" viewBox="0 0 200 134" role="img" aria-label="Power of each motor, front at the top"></svg>
+  <div id="pads" hidden><span>Sticks</span><div><i id="p1"></i></div><div><i id="p2"></i></div></div>
+</section>
 <div id="say" role="status"></div>
 
+<div id="s1" class="stick"><i></i><em data-key="W" data-word="up"></em><em data-key="S" data-word="down"></em><em data-key="A" data-word="turn"></em><em data-key="D" data-word="turn"></em></div>
+<div id="s2" class="stick"><i></i><em data-key="↑" data-word="forward"></em><em data-key="↓" data-word="back"></em><em data-key="←" data-word="left"></em><em data-key="→" data-word="right"></em></div>
+<section id="play" class="panel" hidden><div class="col"><button id="bPlay" class="main" aria-label="Play"></button><button id="bSpeed" aria-label="Playback speed">1x</button></div><canvas id="chart" aria-label="Height over time, real and simulated. Drag to move through the flight."></canvas></section>
+
 <aside id="side" class="panel">
+  <button id="grab" aria-label="More controls" aria-expanded="false"><i></i></button>
   <div id="flyBox">
-    <div class="row"><button id="bArm">Arm</button><button id="bKill">Kill</button><button id="bReset">Start over</button></div>
+    <div class="acts"><button id="bArm" class="main">Arm</button><button id="bKill" class="kill">Kill</button><button id="bReset">Start over</button></div>
     <h2>Switch C</h2>
-    <div class="row" role="radiogroup" aria-label="Switch C"><button role="radio" data-swc="0">Position</button><button role="radio" data-swc="1">Turret</button><button role="radio" data-swc="2">Follow</button></div>
+    <div class="seg" role="radiogroup" aria-label="Switch C"><button role="radio" data-swc="0">Position</button><button role="radio" data-swc="1">Turret</button><button role="radio" data-swc="2">Follow</button></div>
     <p id="piSays"></p>
     <h2>Person</h2>
-    <div class="row" role="radiogroup" aria-label="What the person does"><button role="radio" data-walk="still">Stand</button><button role="radio" data-walk="side">Side</button><button role="radio" data-walk="away">Far, near</button><button role="radio" data-walk="circle">Circle</button></div>
-    <label>Water <b id="oWater"></b><input id="water" type="range" min="0" max="150" step="10"></label>
-    <label>Battery at the start <b id="oCharge"></b><input id="charge" type="range" min="10" max="100" step="5"></label>
-    <label>Wind <b id="oWind"></b><input id="wind" type="range" min="0" max="9" step="0.5"></label>
-    <label>Battery slid back <b id="oShift"></b><input id="shift" type="range" min="0" max="6" step="1"></label>
-    <label>Rear-right motor <b id="oWeak"></b><input id="weak" type="range" min="50" max="100" step="5"></label>
-    <label for="setup">Pixhawk settings</label><select id="setup"><option value="now">Now (motor limit 2000)</option><option value="fix">Now, with the suggested battery settings</option><option value="old">Before December 19 (limit 1900)</option></select>
-    <label><input id="pump" type="checkbox"> Pump battery plugged in</label>
-    <p>Keys: W S up and down, A D turn, arrows move, Space arm, 1 2 3 switch C. Hold Shift for full stick.</p>
+    <div class="seg" role="radiogroup" aria-label="What the person does"><button role="radio" data-walk="still">Stand</button><button role="radio" data-walk="side">Side</button><button role="radio" data-walk="away">In and out</button><button role="radio" data-walk="circle">Circle</button></div>
+    <div class="set">
+      <label>Water <b id="oWater"></b><input id="water" type="range" min="0" max="150" step="10"></label>
+      <label>Battery at the start <b id="oCharge"></b><input id="charge" type="range" min="10" max="100" step="5"></label>
+      <label>Wind <b id="oWind"></b><input id="wind" type="range" min="0" max="9" step="0.5"></label>
+      <label class="tick">Pump battery plugged in <input id="pump" type="checkbox"></label>
+    </div>
+    <details><summary>Faults and settings</summary>
+      <label>Battery slid back <b id="oShift"></b><input id="shift" type="range" min="0" max="6" step="1"></label>
+      <label>Rear-right motor <b id="oWeak"></b><input id="weak" type="range" min="50" max="100" step="5"></label>
+      <label for="setup">Pixhawk settings</label><select id="setup"><option value="now">Now (motor limit 2000)</option><option value="fix">Now, new battery numbers</option><option value="old">Before December 19 (limit 1900)</option></select>
+    </details>
+    <details id="keys"><summary>Keys</summary>
+      <dl><dt><kbd>W</kbd><kbd>S</kbd></dt><dd>up, down</dd><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>turn</dd><dt><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></dt><dd>move</dd><dt><kbd>Space</kbd></dt><dd>arm, disarm</dd><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>switch C</dd><dt><kbd>Shift</kbd></dt><dd>hold for full stick</dd><dt><kbd>R</kbd></dt><dd>start over</dd></dl>
+    </details>
   </div>
   <div id="realBox" hidden>
-    <h2>Real flight</h2><select id="pick" aria-label="Choose a flight"></select>
+    <select id="pick" aria-label="Choose a flight"></select>
+    <div class="facts"><div><b id="fAir">-</b><span>in the air</span></div><div><b id="fTop">-</b><span>highest</span></div><div><b id="fRest">-</b><span>battery</span></div></div>
     <p id="about"></p>
-    <label><input id="ghost" type="checkbox" checked> Show the simulated drone</label>
-    <p>It gets the same stick inputs, mode switches, settings, weight and battery as the real one had. The closer the two stay, the better the simulator matches your drone.</p>
-    <p id="match"></p>
+    <h2>Real and simulated</h2>
+    <div class="facts two" id="match"><div><b><span class="r" id="fReal">-</span> <span class="s" id="fSim">-</span></b><span>average motor power</span></div><div><b id="fNear">-</b><span>usual height difference</span></div></div>
+    <p id="matchSays"></p>
+    <label class="tick">Show the simulated drone <input id="ghost" type="checkbox" checked></label>
+    <p>It gets the same sticks, mode switches, settings, weight and battery as the real one had. The closer the two stay, the better the simulator matches your drone.</p>
   </div>
+  <p id="slow" hidden>This browser isn't using your graphics chip, so it runs slower and warmer. Try Edge, or turn on graphics acceleration.</p>
 </aside>
 
-<div id="s1" class="stick"><i></i><small>up/down, turn</small></div><div id="s2" class="stick"><i></i><small>move</small></div>
-<section id="play" class="panel" hidden><div class="col"><button id="bPlay">Play</button><button id="bSpeed" aria-label="Playback speed">1x</button></div><canvas id="chart" aria-label="Height over time, real and simulated. Drag to move through the flight."></canvas></section>
-
-<script src="drone.js"></script><script src="physics.js"></script><script src="px4.js"></script><script src="sim.js"></script><script src="pi.js"></script><script src="view.js"></script><script src="flights/list.js"></script><script src="app.js"></script>
+<script src="drone.js"></script><script src="physics.js"></script><script src="px4.js"></script><script src="sim.js"></script><script src="pi.js"></script><script src="model.js"></script><script src="view.js"></script><script src="flights/list.js"></script><script src="app.js"></script>
 </body>
 </html>
