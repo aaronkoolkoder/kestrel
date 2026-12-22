@@ -145,7 +145,7 @@ K.Px4 = class {
   setMode(m) {
     if (m === this.mode) return;
     if (m === 'OFFBOARD' && !(this.offboard && this.offboardAge < this.P.COM_OF_LOSS_T)) { this.say('Offboard refused: nothing from the Pi'); return; }
-    this.mode = m; this.resetTask(); this.say('Mode ' + m);
+    this.mode = m; this.resetTask(); this.say({ OFFBOARD: 'The Pi has control', POSITION: 'You have control: Position mode', HOLD: 'Holding this spot', LAND: 'Landing' }[m] || 'Mode ' + m);
   }
   resetTask() {
     const e = this.est || { p: [0, 0, 0], v: [0, 0, 0], yaw: 0 };
@@ -357,8 +357,8 @@ K.Px4 = class {
       const g = drone.d.battery.sensorGain; this.battery(h, drone.battery.volts, drone.battery.current * g);
       if (this.mode === 'OFFBOARD') {
         const s = this.sticks, lim = this.P.COM_RC_STICK_OV / 100;
-        if (this.offboardAge > this.P.COM_OF_LOSS_T) { this.say('The Pi went quiet'); this.setMode('POSITION'); }
-        else if (Math.abs(s.roll) > lim || Math.abs(s.pitch) > lim || Math.abs(s.yaw) > lim || Math.abs(s.throttle) > lim) { this.say('Sticks moved: pilot has control'); this.setMode('POSITION'); }
+        if (this.offboardAge > this.P.COM_OF_LOSS_T) { this.setMode('POSITION'); this.say('The Pi went quiet: you have control'); }
+        else if (Math.abs(s.roll) > lim || Math.abs(s.pitch) > lim || Math.abs(s.yaw) > lim || Math.abs(s.throttle) > lim) { this.setMode('POSITION'); this.say('Sticks moved: you have control'); }
       }
       if (this.mode !== 'STAB') { if (k % 16 === 0) this.flightTask(0.02); this.position(0.01); } else { if (this.armed && this.take !== 'flight') this.take = 'flight'; this.stabilized(0.01); }
       if (this.armed) this.learnHover(); else { this.guess.reset(); this.hover = this.midThr = this.P.MPC_THR_HOVER; }

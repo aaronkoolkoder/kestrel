@@ -108,7 +108,7 @@ K.Drone = class {
     this.packShift = o.packShift || [0, 0];      // battery moved forward / right, m
     this.wobble = o.wobble === undefined ? 1 : o.wobble;   // small random twisting, as in the real hovers
     this.twist = [0, 0, 0];
-    this.motorOk = [1, 1, 1, 1]; this.powered = true;
+    this.motorOk = [1, 1, 1, 1]; this.powered = true;   // 1 = healthy, 0.8 = 20% of its lift lost, 0 = dead
     this.crashed = false; this.crashWhy = ''; this.onGround = true; this.acc = [0, 0, 0];
     this.balance();
   }
@@ -142,7 +142,7 @@ K.Drone = class {
 
       const rx = SX[i] * d.arm - this.cg[0], ry = SY[i] * d.arm - this.cg[1], rz = -0.02;
       const ax = airB[0] + w[1] * rz - w[2] * ry, ay = airB[1] + w[2] * rx - w[0] * rz, az = airB[2] + w[0] * ry - w[1] * rx;
-      const T = n > 5 ? m.kf * n * n * clamp(1 + m.climb * az / n, 0.3, 1.35) * hug : 0;   // az < 0 when climbing
+      const T = n > 5 ? m.kf * n * n * clamp(1 + m.climb * az / n, 0.3, 1.35) * hug * this.motorOk[i] : 0;   // az < 0 when climbing
       this.thrust[i] = T;
       const hx = -m.side * n * ax, hy = -m.side * n * ay;
       Fx += hx; Fy += hy; Fz -= T;
