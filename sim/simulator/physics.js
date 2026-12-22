@@ -129,7 +129,7 @@ K.Drone = class {
     const d = this.d, m = d.motor, V = this.battery.volts, q = this.q;
     let drawn = 0, Fx = 0, Fy = 0, Fz = 0, Mx = 0, My = 0, Mz = 0;
     const airB = K.qrotInv(q, [this.v[0] - wind[0], this.v[1] - wind[1], this.v[2] - wind[2]]);   // our speed through the air
-    const w = this.w, high = Math.max(0.03, -this.p[2] - d.legs + 0.12);
+    const w = this.w, high = Math.max(0.03, -this.p[2] + 0.045);      // height of the props
     const hug = this.p[2] < -1 ? 1 : 1 / (1 - Math.min(0.13, (m.radius / (4 * high)) ** 2));      // extra lift close to the ground
     for (let i = 0; i < 4; i++) {
       // ESC and motor: throttle -> voltage -> current -> prop speed. Cheap ESCs can push but not brake.
@@ -162,7 +162,7 @@ K.Drone = class {
 
     let F = K.qrot(q, [Fx, Fy, Fz]); F[2] += this.M * G;
 
-    // Ground: four feet, plus the prop tips if it tips over.
+    // Ground: four feet, plus the prop tips and the GPS on its mast if it tips over.
     this.onGround = false;
     if (this.p[2] > -0.6) {
       const hit = (bx, by, bz, prop) => {
@@ -178,9 +178,9 @@ K.Drone = class {
         if (vz > 3) this.crash('hit the ground too hard');
         if (prop && this.n[0] + this.n[1] + this.n[2] + this.n[3] > 200) this.crash('tipped over, a prop hit the ground');
       };
-      const a = d.arm;
-      for (let i = 0; i < 4; i++) { hit(SX[i] * a, SY[i] * a, d.legs, false); hit(SX[i] * (a + 0.09), SY[i] * (a + 0.09), -0.03, true); }
-      hit(0, 0, -0.1, false);
+      const a = d.feet, b = d.arm + 0.09;
+      for (let i = 0; i < 4; i++) { hit(SX[i] * a, SY[i] * a, d.legs, false); hit(SX[i] * b, SY[i] * b, -0.045, true); }
+      hit(-0.044, 0.044, -0.127, false);
     }
 
     const I = this.I, Lz = -m.J * (this.n[0] + this.n[1] - this.n[2] - this.n[3]);     // spinning props resist tilting

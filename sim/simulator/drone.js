@@ -11,7 +11,8 @@ K.drone = {
   // Resistance to turning (roll, pitch, yaw), kg m2. Roll and pitch: fitted so the simulated hover wobbles
   // like logs 96 and 101 at every frequency from 0.6 to 6 Hz (within ~20%). Yaw: from the yaw response.
   inertia: [0.0135, 0.0135, 0.021],
-  legs: 0.12,                        // rough height of the middle of the drone when it stands on the ground
+  // Measured on a photo against the 450 mm frame, so give or take 1 cm.
+  legs: 0.19, feet: 0.106,           // m, height of the middle of the drone when it stands, and how far out its feet are (each way)
 
   motor: {                           // 2212 920 kV with 1045 props and 30 A ESCs
     ke: 60 / (2 * Math.PI * 920),    // V per rad/s, also N m per A (from 920 kV)
@@ -45,9 +46,9 @@ K.drone = {
     at: [-0.066, 0.049, 0],          // where it seems to sit: log 101 was 7 mm heavy to the back, 5 to the right
     flow: 0.0055,                    // kg/s (a full tank is just under 30 s of spraying)
     // Spray tests 2026-12-15: 3 cm below at ~2 m, 10 cm at 2.5 m -> 9.9 m/s, 4.9 deg up from level.
-    speed: 9.9, up: 4.9,
+    speed: 9.9, up: 4.9, nozzle: [0.067, 0, 0.107],   // nozzle: from the photo
   },
-  camera: { tiltDown: 11, hfov: 90, vfov: 73.7, yaw: 0 },   // measured 2026-12-15
+  camera: { tiltDown: 11, hfov: 90, vfov: 73.7, yaw: 0, at: [0.060, 0, 0.0925] },   // measured 2026-12-15, at: from the photo
 };
 
 // PX4 settings on the real Pixhawk (v1.16). Only the ones the simulator uses.

@@ -10,7 +10,8 @@ const FACE = 0.16, wrapDeg = a => wrap(a / DEG) * DEG;
 K.Person = class {
   constructor(n = 2.2, e = 0) { this.home = [n, e]; this.p = [n, e]; this.walk = 'still'; this.t = 0; this.facing = Math.PI; this.looking = true; }
   step(dt, drone) {
-    this.t += dt; const v = 0.7, h = this.home, t = this.t, p = this.p, go = (n, e) => { const d = [n - p[0], e - p[1]], L = Math.hypot(...d), s = Math.min(1, v * dt / (L || 1)); p[0] += d[0] * s; p[1] += d[1] * s; };
+    this.t += dt; const v = 0.7, h = this.home, t = this.t, p = this.p, gap = (n, e) => Math.hypot(n - drone.p[0], e - drone.p[1]);
+    const go = (n, e) => { const d = [n - p[0], e - p[1]], L = Math.hypot(...d), s = Math.min(1, v * dt / (L || 1)), a = p[0] + d[0] * s, b = p[1] + d[1] * s; if (gap(a, b) > 1 || gap(a, b) > gap(...p)) { p[0] = a; p[1] = b; } };   // stops a metre short: nobody walks into the props
     if (this.walk === 'side') go(h[0], h[1] + 2.2 * Math.sin(t * 0.32)); else if (this.walk === 'away') go(h[0] + 3 - 3 * Math.cos(t * 0.23), h[1]);
     else if (this.walk === 'circle') go(2.4 * Math.cos(t * 0.29), 2.4 * Math.sin(t * 0.29)); else { h[0] = p[0]; h[1] = p[1]; this.t = 0; }
     const want = Math.atan2(drone.p[1] - p[1], drone.p[0] - p[0]) + (this.looking ? 0 : Math.PI); this.facing = wrap(this.facing + clamp(wrap(want - this.facing), -3 * dt, 3 * dt));
@@ -26,7 +27,7 @@ K.Pi = class {
 
   // Where the person's face really is in the picture, or null when the camera can't see it.
   static frame(drone, who) {
-    if (!who) return null; const tilt = K.drone.camera.tiltDown / DEG, c = [0, 1, 2].map(i => drone.p[i] + qrot(drone.q, [0.1, 0, -0.03])[i]);
+    if (!who) return null; const tilt = K.drone.camera.tiltDown / DEG, c = [0, 1, 2].map(i => drone.p[i] + qrot(drone.q, K.drone.camera.at)[i]);
     const b = qrotInv(drone.q, [who.p[0] - c[0], who.p[1] - c[1], -1.6 - c[2]]), z = b[0] * Math.cos(tilt) + b[2] * Math.sin(tilt), y = b[2] * Math.cos(tilt) - b[0] * Math.sin(tilt);
     if (z < 0.25) return null; const f = { u: W / 2 + F * b[1] / z, v: H / 2 + F * y / z, w: F * FACE / z, d: z };
     const turned = Math.abs(wrap(Math.atan2(c[1] - who.p[1], c[0] - who.p[0]) - who.facing)); if (turned > 1.05 || f.u < 0 || f.u > W || f.v < 0 || f.v > H) return null; return f;
@@ -93,7 +94,7 @@ K.Jet = class {
   step(dt, drone, on, who) {
     const w = K.drone.water;
     if (on && drone.water > 0) {
-      const u = (w.up + 0.5 * this.rng.gauss()) / DEG, s = 0.5 / DEG * this.rng.gauss(), sp = w.speed * (1 + 0.03 * this.rng.gauss()), v = qrot(drone.q, [sp * Math.cos(u), sp * s, -sp * Math.sin(u)]), o = qrot(drone.q, [0.155, 0, 0.026]);
+      const u = (w.up + 0.5 * this.rng.gauss()) / DEG, s = 0.5 / DEG * this.rng.gauss(), sp = w.speed * (1 + 0.03 * this.rng.gauss()), v = qrot(drone.q, [sp * Math.cos(u), sp * s, -sp * Math.sin(u)]), o = qrot(drone.q, w.nozzle);
       this.drops.push({ p: [0, 1, 2].map(i => drone.p[i] + o[i]), v: v.map((x, i) => x + drone.v[i]), t: 0 }); drone.water = Math.max(0, drone.water - w.flow * dt); drone.balance();
     }
     this.drops = this.drops.filter(d => {
