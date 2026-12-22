@@ -52,8 +52,8 @@ STEP 5 - battery, motor range and gentle limits (added 2026-12-19, battery numbe
       The "flight time low" action was Return, which climbs to 30 m first;
       too much for this drone on a low battery.
   PWM_MAIN_MAX1-4 2000
-      The ESCs are calibrated to 2000, so the old 1900 cap left ~19% of the
-      motors' thrust unused.
+      The ESCs are calibrated to 2000, so the old 1900 cap left ~11% of the
+      motors' lift unused.
   MPC_Z_VEL_MAX_UP 1, MPC_ACC_UP_MAX 2, MPC_TKO_SPEED 1
       Slow, gentle climbs, so it never needs full power just to climb.
   MPC_TILTMAX_AIR 25, MPC_MAN_TILT_MAX 25, MPC_VEL_MANUAL 3
@@ -63,8 +63,9 @@ STEP 5 - battery, motor range and gentle limits (added 2026-12-19, battery numbe
       On the Pi, flight/modeswitch.py runs turret mode for middle and follow mode for
       down. This replaces the layout from step 4 (no Stabilized on the switch; PX4
       still falls back to Altitude/Stabilized by itself if position is lost).
-  These suit the 3S 2212 920 kV setup carrying up to a 150 ml tank: about 3.2-3.7 kg
-  of thrust on a full battery (measured from logs 90-95) for ~1.36 kg empty.
+  These suit the 3S 2212 920 kV setup carrying up to a 150 ml tank: about 2.8 kg
+  of lift at full throttle on a full battery, counting the voltage drop at that
+  load, for ~1.38 kg empty and ~1.53 kg with a full tank.
 
 WHAT THESE SETTINGS DO
   MAV_1_CONFIG / MAV_1_MODE / SER_TEL2_BAUD

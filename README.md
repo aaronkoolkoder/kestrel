@@ -215,8 +215,8 @@ PX4 parameters: see [`firmware/pixhawk/INSTRUCTIONS.txt`](firmware/pixhawk/INSTR
 Arm and take off with SwC **up**; flip **up** to take back control at any time. Swapping between middle and down takes about 5-7 s, while PX4 holds still in Position mode. Channel 6 is the kill switch.
 
 **Power (from the December 2026 flight logs):**
-- About 3.2-3.7 kg of thrust on a full battery with PWM max 2000 (about 6.8 g × (ESC fraction × volts)² per motor), falling as the battery drains. The old 1900 cap cost about 19%.
-- Empty it hovers at about 56-64% throttle on a full battery. A full 150 ml tank leaves about 2× thrust on a full battery, dropping below that halfway through: **water only on a fully charged pack, about 2 minutes, gentle, calm days.**
+- About 2.8 kg of lift at full throttle on a full battery (2.5 kg at 60%), counting how far the battery voltage drops at that load. That's 2.0× the weight with an empty tank and 1.8× with a full one (1.6× at 60% battery); 2× is the usual minimum for comfortable flying. The old 1900 cap cost about 11%. Worked out with `sim/simulator`, whose motors and battery are fitted to these logs.
+- Hovering takes about 56% of the motor range with an empty tank on a full battery and 61% with a full one (62% and 68% at 60% battery): **water only on a fully charged pack, about 2 minutes, gentle, calm days.**
 - The packs sag 0.2-0.4 V per cell at hover (about 45 mΩ in total), so keep them warm in cold weather.
 - PX4 lands by itself at 30% battery and limits climb (1 m/s), tilt (25°) and speed (3 m/s): see step 5 of the PX4 setup.
 
