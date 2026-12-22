@@ -67,14 +67,14 @@ K.px4 = {
   MPC_MAN_Y_MAX: 150, MPC_MAN_Y_TAU: 0.08, MPC_HOLD_DZ: 0.1, MPC_XY_MAN_EXPO: 0.6, MPC_Z_MAN_EXPO: 0.6, MPC_YAW_EXPO: 0.6,
   MPC_TKO_RAMP_T: 3, MPC_TKO_SPEED: 1, MPC_LAND_SPEED: 0.7, COM_SPOOLUP_TIME: 1, COM_DISARM_LAND: 2,
   COM_RC_STICK_OV: 30, COM_OF_LOSS_T: 1, COM_LOW_BAT_ACT: 2, COM_FAIL_ACT_T: 5,
-  BAT_CAPACITY: 2500, BAT_V_CHARGED: 4.2, BAT_V_EMPTY: 3.6, BAT_R_INTERNAL: 0.05, BAT_LOW_THR: 0.4, BAT_CRIT_THR: 0.3,
+  BAT_CAPACITY: 2500, BAT_V_CHARGED: 4.2, BAT_V_EMPTY: 3.5, BAT_R_INTERNAL: 0.016, BAT_LOW_THR: 0.4, BAT_CRIT_THR: 0.3,
 };
-// Suggested, not on the drone yet. 0.05 is about the whole pack's resistance, but PX4 wants one cell's: ~0.017 as its
-// current sensor reads it. 0.016 with a lower "empty" lands with 20-30% left from any start (battery_test.js).
-K.px4Battery = { BAT_R_INTERNAL: 0.016, BAT_V_EMPTY: 3.5 };
+// The battery numbers until 2026-12-22 (log 104). 0.05 is about the whole pack's resistance, but PX4 wants one cell's:
+// ~0.017 as its current sensor reads it. 0.016 with a lower "empty" lands in time from any start (battery_test.js).
+K.px4OldBattery = { BAT_R_INTERNAL: 0.05, BAT_V_EMPTY: 3.6 };
 // The settings the drone had in the logged flights (changed on 2026-12-19, after log 103).
 K.px4Before = Object.assign({}, K.px4, {
   PWM_MAX: 1900, MPC_Z_VEL_MAX_UP: 3, MPC_ACC_UP_MAX: 4, MPC_TKO_SPEED: 1.5, MPC_TILTMAX_AIR: 45, MPC_MAN_TILT_MAX: 35,
-  MPC_VEL_MANUAL: 10, BAT_V_CHARGED: 4.05, BAT_V_EMPTY: 3.5, BAT_LOW_THR: 0.25, BAT_CRIT_THR: 0.15, COM_LOW_BAT_ACT: 0,
+  MPC_VEL_MANUAL: 10, BAT_V_CHARGED: 4.05, BAT_V_EMPTY: 3.5, BAT_R_INTERNAL: 0.05, BAT_LOW_THR: 0.25, BAT_CRIT_THR: 0.15, COM_LOW_BAT_ACT: 0,
 });
 })();

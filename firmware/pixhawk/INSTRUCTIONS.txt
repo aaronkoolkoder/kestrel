@@ -31,7 +31,7 @@ STEP 4 - flight mode switch (has to be done by hand)
      (Keep Position as the "safe" position you flip back to.)
   4. Flip the switch and check the mode name changes at the top of QGC.
 
-STEP 5 - battery, motor range and gentle limits (added 2026-12-19)
+STEP 5 - battery, motor range and gentle limits (added 2026-12-19, battery numbers 2026-12-22)
   Only after the ESCs are calibrated to 1000-2000 us (QGC > Power > Calibrate).
   1. Parameters > Tools > Load from file...
   2. Pick: step3_battery_motors_limits.params
@@ -39,9 +39,12 @@ STEP 5 - battery, motor range and gentle limits (added 2026-12-19)
   Check it in Actuators > PWM MAIN: Motor 1-4 Maximum = 2000.
 
   What step 5 sets, and why:
-  BAT1_V_CHARGED 4.2, BAT1_V_EMPTY 3.6
-      Real full/empty cell voltages, so the battery % is right (4.05 made a
-      70% pack read 81%).
+  BAT1_V_CHARGED 4.2, BAT1_V_EMPTY 3.5, BAT1_R_INTERNAL 0.016
+      Real full/empty cell voltages and the resistance of ONE cell, so the battery %
+      is right in the air too. With 0.05 (about the whole pack) it read too high under
+      load: log 104 dropped from 76% to 68% when the motors stopped, and a half-full
+      pack would have landed late. In the simulator it now lands with 26-41% really
+      left, from any start of 40% or more.
   BAT_LOW_THR 0.4, BAT_CRIT_THR 0.3, COM_LOW_BAT_ACT 2 (Land)
       Lands by itself at 30%. The drone loses thrust as the voltage drops and we
       fly without QGC open, so a warning alone would go unseen.

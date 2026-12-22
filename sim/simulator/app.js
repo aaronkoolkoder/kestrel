@@ -12,7 +12,7 @@ $('no3d').hidden = !!view.gl; $('slow').hidden = !view.soft;
 const opt = { water: 0, charge: 100, wind: 2, shift: 0, weak: 100, setup: 'now', pump: false, walk: 'still' };
 let sim, pi, jet, who, swc = 0, trail = [];
 const stick = { x1: 0, y1: 0, x2: 0, y2: 0 }, keys = new Set();
-function settings() { return Object.assign({}, opt.setup === 'old' ? K.px4Before : K.px4, opt.setup === 'fix' ? K.px4Battery : {}); }
+function settings() { return Object.assign({}, opt.setup === 'old' ? K.px4Before : K.px4); }
 function start() {
   sim = new K.Sim({ settings: settings(), charge: opt.charge / 100, water: opt.water / 1000, wind: opt.wind, windFrom: 50, seed: 1 + Math.floor(Math.random() * 1e6), packShift: [-opt.shift / 100, 0] });
   who = who || new K.Person(2.6, 0.7); who.walk = opt.walk; pi = new K.Pi(sim.rng); jet = new K.Jet(sim.rng); trail = []; swc = 0; jump = true; sim.fc.onSay = say; live(); sim.run(1);   // a second on the ground, so the Pixhawk has seen the battery

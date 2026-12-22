@@ -3,7 +3,7 @@ for (const f of ['drone', 'physics', 'px4', 'sim']) require('./' + f + '.js');
 const K = globalThis.Kestrel, pct = x => (100 * x).toFixed(0).padStart(3) + '%';
 console.log('A pilot who ignores every warning and keeps hovering:\n');
 console.log('setting   | battery at take-off | warns: shown, really left | lands: shown, really left, after | result');
-const SETS = [['now', {}], ['suggested', K.px4Battery]];
+const SETS = [['before', K.px4OldBattery], ['now', {}]];   // before = until 2026-12-22
 for (const [name, set] of SETS) for (const charge of [1, 0.8, 0.6, 0.5, 0.4, 0.3]) {
   const s = new K.Sim({ settings: Object.assign({}, K.px4, set), charge, wind: 2, seed: 4 }), fc = s.fc, b = s.drone.battery; let warn = null, land = null, armed = 0;
   fc.onSay = t => { if (t === 'Battery low') warn = [fc.gauge.soc, b.soc, armed && s.t - armed]; if (t.startsWith('Landing: battery')) land = [fc.gauge.soc, b.soc, s.t - armed]; };
