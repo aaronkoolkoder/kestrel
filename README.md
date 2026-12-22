@@ -43,6 +43,7 @@ firmware/   code/config that runs on other boards: Arduino sketch, PX4 parameter
 tests/      hardware checks and unit tests
 scripts/    one-time Pi setup (packages, USB-C networking)
 sim/        closed-loop PX4 SITL simulation of turret.py / face_follow.py
+sim/simulator/  our own simulator: fly the drone in a browser, replay the real flights
 docs/       wiring diagram
 ```
 Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/turret.py`.
@@ -149,6 +150,8 @@ sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumb
 - Person mode: firing at people too far away to reach? Use `--min-height 0.3`: it then fires only when the person's box fills at least 30% of the image height.
 - Camera Module 3 Wide: add `--height 360` to keep the full 120° view.
 - Laptop/simulator test: `--source video.mp4` instead of the camera, and `--device udpin:0.0.0.0:14540` for PX4 SITL.
+- **Simulator:** open `sim/simulator/index.html` in a browser (nothing to install). It's this drone's measured weight, lift, motors, battery and water jet, flown by a copy of PX4's control code with our settings, plus the turret and follow logic. *Fly* tests a flight first (water, wind, weak battery, weak motor, a walking person). *Real flights* plays 26 logged flights next to a simulated drone that gets the same stick inputs. With PX4 holding height, motor power matches the real flights within about 1% and height mostly within 0.5 m. Hand-flown flights drift apart, because nobody corrects the simulated drone. The drone's shape comes from standard F450 measurements.
+  - `node sim/simulator/check.js` compares every flight, `node sim/simulator/battery_test.js` tests the battery warning, `python sim/simulator/extract_flights.py <log or folder>` adds new logs (without GPS locations), `python sim/simulator/build.py` packs everything into one file for a phone.
 - **Closed-loop simulation:** `sim/run_sim.py` flies the real `turret.py` / `face_follow.py` in PX4 SITL (Gazebo x500) with a virtual camera and face detector timed like the Pi (simulated people walk, jog, run; camera stalls). `python3 sim/analyze.py` writes plots and a summary to `sim/out/`. See the top of `sim/run_sim.py` for how to start PX4.
 
 ### Spray test
