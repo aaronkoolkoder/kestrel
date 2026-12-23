@@ -8,7 +8,8 @@ SAFETY DESIGN
     Only in that mode does the autopilot obey these commands. Flip back to
     Loiter/Position (or your usual mode) at any time to take control back instantly.
   * Commands are velocity requests (default max 1.5 m/s forward, 45 deg/s yaw).
-    It holds altitude unless --use-vertical is given or the pilot moves the throttle.
+    It holds its height, or with --height face stays --above m above the face (--min-alt to
+    --max-alt above take-off). The pilot's throttle changes the height either way.
     PX4: the tilt or turn stick also takes control back (flight/vehicle.py).
   * Keeps --distance metres from the face (worked out from the face's size in the image),
     flying forward faster the further behind it is. Turns by compass heading (aim.HeadingTracker).
@@ -62,8 +63,13 @@ ap.add_argument("--search", type=float, default=1.5,
 ap.add_argument("--hfov", type=float, default=aim.HFOV_DEG, help="camera horizontal field of view, deg")
 ap.add_argument("--rate", type=float, default=15.0,
                 help="max frames per second (a Pi 4 on 32-bit Pi OS manages ~15)")
-ap.add_argument("--use-vertical", action="store_true", help="also climb/descend to center the face")
-ap.add_argument("--max-vz", type=float, default=0.3)
+ap.add_argument("--height", choices=["hold", "face"], default="hold",
+                help="hold: keep the height it started at. face: stay --above m above the face")
+ap.add_argument("--above", type=float, default=0.5, help="--height face: metres above the face")
+ap.add_argument("--min-alt", type=float, default=1.5, help="--height face: never lower by itself, m above take-off")
+ap.add_argument("--max-alt", type=float, default=3.0, help="--height face: never higher by itself, m above take-off")
+ap.add_argument("--tilt", type=float, default=11.0, help="degrees the camera points down (--height face)")
+ap.add_argument("--max-vz", type=float, default=0.3, help="fastest it changes height by itself, m/s")
 ap.add_argument("--thresh", type=float, default=0.6, help="face detector confidence")
 ap.add_argument("--no-window", action="store_true",
                 help="only search the shrunk whole frame, no full-resolution sections (halves the range)")
@@ -92,8 +98,7 @@ RATE_HZ = a.rate
 CAMERA_DELAY = 0.05                  # s: a frame is about this old when read() returns it
 COAST = 0.3                          # s: keep the last forward speed through a missed detection
 
-K_VZ = a.max_vz
-DEADBAND_YAW, DEADBAND_DIST, DEADBAND_Y = 1.0, 0.15, 0.15
+DEADBAND_YAW, DEADBAND_DIST = 1.0, 0.15
 
 
 def clamp(v, lo, hi):
@@ -139,6 +144,7 @@ def pick_target(frame, dets):
     return best, best_label
 
 
+keeper = aim.HeightKeeper(a.height == "face", a.above, a.min_alt, a.max_alt, a.max_vz)
 tracker = aim.HeadingTracker(a.yaw_gain, a.max_yaw, DEADBAND_YAW, a.search)
 print("Running. Ctrl+C to stop.", flush=True)
 last_print = 0
@@ -164,7 +170,7 @@ try:
         finder.focus(box)                                       # look closer at this face next frame
 
         vx = vz = 0.0
-        bearing = None
+        bearing = face_up = None
         if box is not None:
             last_seen = time.time()
             x, y, w, h = box[:4]
@@ -176,8 +182,8 @@ try:
             gap = dist - a.distance                       # + = too far, - = too close
             if abs(gap) > DEADBAND_DIST and abs(bearing) < 15:   # only move fwd/back when roughly facing them
                 vx = clamp(a.fwd_gain * gap, -a.max_back, a.max_fwd)
-            if a.use_vertical and abs(ey) > DEADBAND_Y:
-                vz = clamp(K_VZ * ey, -a.max_vz, a.max_vz)  # face low in image -> descend (z down +)
+            if vehicle and y > 1 and y + h < H - 1:       # not cut off by the top or bottom edge
+                face_up = aim.face_height(dist, ex, ey, a.tilt, *vehicle.tilt_deg(t_frame), a.hfov, H / W)
             cx, cy = int(x + w / 2), int(y + h / 2)
             cv2.line(frame, (W // 2, H // 2), (cx, cy), (0, 255, 255), 2)
             label = f"{label} {dist:.1f} m"
@@ -191,7 +197,7 @@ try:
                                           vehicle.heading_deg() if vehicle else 0.0, t_frame, now))
 
         if vehicle:
-            vz = vehicle.climb_rate() or vz                  # the throttle changes the height
+            vz = keeper.update(*vehicle.heights(), vehicle.climb_rate(), face_up, now)
             vehicle.send_velocity(vx, 0.0, vz, yaw)
             status = f"{vehicle.mode}{' ARMED' if vehicle.armed else ''}" + \
                      (" [FOLLOWING]" if vehicle.in_control() else f" (switch to {vehicle.follow_mode} to follow)")

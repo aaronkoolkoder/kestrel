@@ -48,6 +48,64 @@ def face_distance(face_frac, hfov_deg=HFOV_DEG, face_w=FACE_WIDTH_M):
     return face_w / (2 * max(face_frac, 1e-3) * math.tan(math.radians(hfov_deg) / 2))
 
 
+def face_height(dist, err_x, err_y, tilt=0.0, roll=0.0, pitch=0.0, hfov_deg=HFOV_DEG, aspect=0.75):
+    """How far the face is above (+) or below (-) the camera, in metres.
+    err_x, err_y: its place in the image (-1..1, right and down positive). tilt: how far the camera
+    points down from level on the drone; roll, pitch: the drone's own (nose up positive). Degrees."""
+    k = math.tan(math.radians(hfov_deg) / 2)
+    t, r, p = (math.radians(x) for x in (tilt, roll, pitch))
+    u, v = err_x * k, err_y * k * aspect                         # right, down per metre along the lens
+    fwd, down = math.cos(t) - v * math.sin(t), math.sin(t) + v * math.cos(t)
+    side, low = u * math.cos(r) - down * math.sin(r), u * math.sin(r) + down * math.cos(r)
+    return -dist * (low * math.cos(p) - fwd * math.sin(p)) / math.hypot(fwd * math.cos(p) + low * math.sin(p), side)
+
+
+class HeightKeeper:
+    """Climb speed that keeps the drone's height. Asking PX4 for "no climb" alone lets it drift.
+
+    Holds the height it had when it took over. With face=True it moves to `above` m above the
+    face instead, slowly, and never by itself below `lo` or above `hi` m from the take-off point;
+    while no face is seen it holds. The pilot's throttle moves the height, and the drone keeps
+    the new one (face mode: the new distance above the face).
+
+      update(height, ground, pilot, face_up, now) -> m/s down (+) or up (-)
+    height, ground: up from any fixed level (height None = unknown, starts again).
+    pilot: m/s the throttle asks for, down positive. face_up: from face_height(), or None."""
+
+    def __init__(self, face=False, above=0.5, lo=1.5, hi=3.0, max_rate=0.3, gain=0.8):
+        self.face_mode, self.default = face, (above, lo, hi)
+        self.max_rate, self.gain = max_rate, gain
+        self.target = None
+
+    def update(self, height, ground, pilot, face_up, now):
+        if height is None:
+            self.target = None
+            return 0.0
+        if self.target is None:
+            self.target, self.t, self.face, self.seen, self.settle = height, now, None, -1e9, -1e9
+            self.above, self.lo, self.hi = self.default
+        dt, self.t = min(0.3, now - self.t), now
+        if face_up is not None:
+            new = height + face_up
+            stale = self.face is None or now - self.seen > 3
+            self.face = new if stale else self.face + (new - self.face) * dt / (0.7 + dt)
+            self.seen = now
+        if pilot:
+            self.settle = now + 0.6                              # let it stop before holding there
+        if now < self.settle:
+            self.target = height
+            self.lo, self.hi = min(self.lo, height - ground), max(self.hi, height - ground)
+            if self.face is not None:
+                self.above = height - self.face
+            return pilot
+        if self.face_mode and now - self.seen < 0.5:
+            want = clamp(self.face + self.above, ground + self.lo, ground + self.hi)
+            if abs(want - self.target) > 0.1:
+                self.target += clamp(want - self.target, -self.max_rate * dt, self.max_rate * dt)
+        self.target = clamp(self.target, height - 0.5, height + 0.5)
+        return -clamp(self.gain * (self.target - height), -self.max_rate, self.max_rate)
+
+
 class HeadingTracker:
     """Turns the drone to face a target by COMPASS HEADING instead of steering by the image alone.
 

@@ -51,6 +51,7 @@ class Vehicle:
         self.position_time = 0.0
         self.heading = None           # radians, from ATTITUDE yaw
         self._headings = deque(maxlen=200)   # (time, heading deg): where it pointed when a frame was taken
+        self._tilts = deque(maxlen=200)      # (time, roll deg, pitch deg)
         self.follow_mode = "OFFBOARD" if self.px4 else "GUIDED"
         self._send_lock = threading.Lock()
         self._last_sp = None          # ("vel",) or ("hold", n, e, d): what to repeat as "stop here"
@@ -183,6 +184,7 @@ class Vehicle:
     def _attitude(self, msg):
         self.heading = msg.yaw
         self._headings.append((time.time(), math.degrees(msg.yaw)))
+        self._tilts.append((time.time(), math.degrees(msg.roll), math.degrees(msg.pitch)))
 
     def heading_deg(self, at=None):
         """Heading in degrees now, or at time `at` (time.time()) from the last few seconds."""
@@ -194,6 +196,17 @@ class Vehicle:
             if t <= at:
                 return h
         return self._headings[0][1]
+
+    def tilt_deg(self, at):
+        """(roll, pitch) in degrees at time `at`, pitch nose up positive."""
+        for t, r, p in reversed(self._tilts):
+            if t <= at:
+                return r, p
+        return 0.0, 0.0
+
+    def heights(self):
+        """(drone, take-off point), metres up from the same level; the drone's is None if unknown."""
+        return (-self.position[2] if self.in_control() and self.has_position() else None), -self._home_z
 
     KEEPALIVE = 0.3    # s without a setpoint before sending "stop here"
 

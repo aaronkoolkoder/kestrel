@@ -43,6 +43,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("scenario", choices=SCENARIOS)
 ap.add_argument("--log", required=True)
 ap.add_argument("--tilt", type=float, default=0.0, help="camera tilted down this many degrees")
+ap.add_argument("--drift", type=float, default=0.0,
+                help="m/s the drone sinks while asked for no climb (logs 111 and 113: 0.03-0.06)")
 ap.add_argument("--latency", type=float, default=0.06)
 ap.add_argument("--detect-ms", type=float, default=48.0)
 ap.add_argument("--seed", type=int, default=1)
@@ -98,7 +100,7 @@ class SimVehicle(real_vehicle.Vehicle):
 
     def send_velocity(self, vx, vy, vz, yaw_rate):
         self._log(vx, yaw_rate)
-        super().send_velocity(vx, vy, vz, yaw_rate)
+        super().send_velocity(vx, vy, vz + a.drift, yaw_rate)
 
     def send_hold_and_yaw(self, north, east, down, yaw_rate, vz=0.0):
         self._log(0.0, yaw_rate)
@@ -120,10 +122,10 @@ def state_at(t):
 
 
 def person_ned(t_scn, start):
-    x, y = person(max(0.0, t_scn))
+    x, y, *z = person(max(0.0, t_scn))              # optional third value: face height
     _, n0, e0, yaw0 = start
     c, s = math.cos(yaw0), math.sin(yaw0)
-    return n0 + c * x - s * y, e0 + s * x + c * y, -FACE_HEIGHT
+    return n0 + c * x - s * y, e0 + s * x + c * y, -(z[0] if z else FACE_HEIGHT)
 
 
 def look(state, face):

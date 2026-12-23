@@ -70,6 +70,9 @@ SCENARIOS = {
     # ---- pilot's sticks while tracking: used by sim/stick_test.py ----
     "turret_sticks": ("turret", lambda t: (2.5, 0.3), 60, 2.0, "person stands still 2.5 m away"),
     "follow_sticks": ("follow", lambda t: (2.5, 0.3), 60, 2.0, "person stands still 2.5 m away"),
+    "follow_height": ("follow", lambda t: (2.5 + 0.45 * min(10.0, max(0.0, t - 14)), 0.2,
+                                           1.0 if 26 < t < 35 else FACE_HEIGHT), 70, 2.0,
+                      "stands 14 s, walks 4.5 m away, crouches (face 1.0 m up) for 9 s, stands up"),
     # ---- camera stall in the middle of a run ----
     "turret_camera_stall": ("turret", lambda t: (4.0, 1.0), 14, 1.8,
                             "camera stops at t=5 s (as it did on the drone); what does PX4 do?"),

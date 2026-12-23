@@ -40,7 +40,7 @@ The drone carries a Raspberry Pi with a camera. The Pi **recognizes a specific p
 | Face looks **big** (person closer than 2 m) | **Backs off**, up to 0.5 m/s |
 | Face is centered and the right size | Holds position |
 | **No face** in view | **Hovers** in place |
-| Height | Stays fixed. The pilot can change it with the throttle (section 4) |
+| Height | Held (or matched to the face, section 5). The pilot can change it with the throttle (section 4) |
 
 4. **Send it.** The Pi sends the Pixhawk a MAVLink speed command ("go forward 0.4 m/s, turn right 10°/s"). PX4 handles the actual flying.
 
@@ -92,7 +92,8 @@ Follow mode is `flight/face_follow.py`. The Pi runs it whenever the RC mode swit
 | Camera freezes | Hovers; the program restarts itself |
 
 - **Which face:** the biggest one in view, so keep other people out of the picture. It can follow only one enrolled person instead (`--target NAME`, after `python3 vision/faces.py enroll NAME`).
-- **Height:** it holds its height and never climbs or descends. **Fly at about 2 m**: higher up, a level camera can't see a nearby face.
+- **Height:** it holds the height it had when you flipped SwC, and corrects back to it if it drifts (it used to sink up to 0.4 m in 8 s). **Fly at about 2 m**: higher up, the camera can't see a nearby face.
+- **Height from the face (optional, off):** with `--height face` in `flight/follow.service` it stays 0.5 m above the face instead, moving at most 0.3 m/s. By itself it never goes below 1.5 m or above 3 m from the take-off point. No face seen: it holds its height. Turn this on once flight pictures are sharp.
 - Anything that looks nearer than 0.5 m is ignored, because those are false "faces".
 - These are cautious first-flight settings, in `flight/follow.service`. Speed them up once it follows smoothly.
 

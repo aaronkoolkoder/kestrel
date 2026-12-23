@@ -8,6 +8,8 @@ Start PX4 first (its built-in simulator, no Gazebo; -i 1 for a second one alongs
 Then:
   python3 sim/stick_test.py turret            # or: follow --instance 1
   python3 sim/stick_test.py turret --px4-override      # PX4 cancels on any stick (the old setting)
+  python3 sim/stick_test.py hold              # follow holds its height although the drone tends to sink
+  python3 sim/stick_test.py face              # follow keeps 0.5 m above the face (walks, crouches)
 """
 import argparse
 import math
@@ -24,7 +26,7 @@ MAV = mavutil.mavlink
 UP, MIDDLE = 1000, 1500                                  # SwC: Position / Offboard
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("script", choices=["turret", "follow"])
+ap.add_argument("script", choices=["turret", "follow", "hold", "face"])
 ap.add_argument("--instance", type=int, default=0)
 ap.add_argument("--px4-override", action="store_true")
 a = ap.parse_args()
@@ -116,12 +118,15 @@ rc[4] = UP
 if wait(lambda: cmd(400, 1) or time.sleep(1) or px["armed"], 90) is None:
     raise SystemExit("Could not arm.")
 ground = height()
-name = a.script + "_sticks"
+heights = a.script in ("hold", "face")
+name = "follow_height" if heights else a.script + "_sticks"
 os.makedirs(os.path.join(HERE, "out"), exist_ok=True)
 log = os.path.join(HERE, "out", f"{name}{a.instance}")
-pi = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "fake_pi.py"), "--log", log + "_pi.csv", name, "--",
+pi = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "fake_pi.py"), "--log", log + "_pi.csv"]
+                      + (["--drift", "0.05", "--tilt", "11"] if heights else []) + [name, "--",
                        "--device", f"udpin:0.0.0.0:{14540 + a.instance}"]
-                      + (["--distance", "2.5"] if a.script == "follow" else []),
+                      + (["--distance", "2.5", "--max-fwd", "0.5"] if a.script != "turret" else [])
+                      + (["--height", a.script] if heights else []),
                       stdout=open(log + "_pi.txt", "w"), stderr=subprocess.STDOUT)
 try:
     rc[2] = 1750                                         # take off like the pilot does
@@ -136,6 +141,35 @@ try:
     check(abs(height() - h0) < 0.2 and px["mode"] == "OFFBOARD",
           f"throttle left up at the switch: holds its height ({height() - h0:+.2f} m in 3 s)")
     rc[2] = 1500
+    if heights:
+        t0 = time.time() - 6                             # when the simulated person started
+        track = []
+
+        def watch(until):
+            while time.time() - t0 < until:
+                track.append((time.time() - t0, height() - ground))
+                time.sleep(0.05)
+
+        def span(t_from, t_to):
+            h = [x for t, x in track if t_from <= t <= t_to]
+            return min(h), max(h)
+
+        want = (lambda f: max(1.5, f + 0.5)) if a.script == "face" else (lambda f, h=height() - ground: h)
+        watch(43)
+        for what, t1, t2, face in (("standing still", 10, 14, 1.6), ("walking away", 15, 25, 1.6),
+                                   ("crouching", 31, 35, 1.0), ("standing up again", 40, 43, 1.6)):
+            low, high = span(t1, t2)
+            check(abs(low - want(face)) < 0.25 and abs(high - want(face)) < 0.25,
+                  f"{what}: {low:.2f} to {high:.2f} m up, wanted {want(face):.2f}")
+        rc[2] = 1850
+        watch(45)
+        rc[2] = 1500
+        watch(54)
+        low, high = span(48, 54)
+        check(low > want(1.6) + 0.5 and high - low < 0.25, f"after the throttle: keeps the new height, {low:.2f} to {high:.2f} m")
+        check(px["mode"] == "OFFBOARD", "still in Offboard")
+        print(f"{a.script}: {'FAILED: ' + '; '.join(failed) if failed else 'all passed'}", flush=True)
+        sys.exit(bool(failed))
     time.sleep(1)
     h0 = height()
     rc[2], rc[3] = 1850, 1600

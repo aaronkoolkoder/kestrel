@@ -2,6 +2,7 @@
 """Tests for the turret aiming math and fire rule. Runs anywhere (no Pi needed):
     python3 -m unittest tests/test_aim.py -v
 """
+import math
 import os
 import sys
 import unittest
@@ -140,6 +141,62 @@ class TestFaceFrac(unittest.TestCase):
         for d in (0.5, 2.0, 5.0):
             self.assertAlmostEqual(aim.face_distance(aim.face_frac(d)), d)
         self.assertAlmostEqual(aim.face_frac(0.5, 90.0), 0.16)
+
+
+class TestFaceHeight(unittest.TestCase):
+    def test_level_and_tilted(self):
+        self.assertAlmostEqual(aim.face_height(2.5, 0, 0), 0.0)
+        self.assertAlmostEqual(aim.face_height(2.5, 0, 0, tilt=11), -2.5 * math.tan(math.radians(11)))
+        self.assertAlmostEqual(aim.face_height(2.5, 0, 0, tilt=11, pitch=11), 0.0)    # nose up cancels it
+        self.assertGreater(aim.face_height(2.5, 0, -0.3), 0.4)                         # high in the image
+
+    def test_undoes_the_camera(self):
+        # A face 3 m ahead, 0.4 m right, 0.6 m below; drone rolled 6 and pitched -8 deg, camera 11 down.
+        r, p, t = (math.radians(x) for x in (6, -8, 11))
+        n, e, d = 3.0, 0.4, 0.6
+        x, z1 = n * math.cos(p) - d * math.sin(p), n * math.sin(p) + d * math.cos(p)
+        y, z = e * math.cos(r) + z1 * math.sin(r), -e * math.sin(r) + z1 * math.cos(r)
+        lens, down = x * math.cos(t) + z * math.sin(t), -x * math.sin(t) + z * math.cos(t)
+        up = aim.face_height(math.hypot(n, e), y / lens, down / lens / 0.75, 11, 6, -8)
+        self.assertAlmostEqual(up, -0.6, places=6)
+
+
+class TestHeightKeeper(unittest.TestCase):
+    def fly(self, k, seconds, height, pilot=0.0, face=None, sink=0.0, t0=[0.0]):
+        """Simple drone: does what it's told, plus a steady sink. face: height of the face or None."""
+        for _ in range(round(seconds * 15)):
+            t0[0] += 1 / 15
+            down = k.update(height, 0.0, pilot, None if face is None else face - height, t0[0])
+            height -= (down + sink) / 15
+        return height
+
+    def test_holds_against_sinking(self):
+        self.assertAlmostEqual(self.fly(aim.HeightKeeper(), 30, 2.0, sink=0.05), 2.0, delta=0.08)
+
+    def test_throttle_sets_a_new_height(self):
+        k = aim.HeightKeeper()
+        h = self.fly(k, 2, self.fly(k, 2, 2.0), pilot=-0.5)
+        self.assertAlmostEqual(h, 3.0, delta=0.05)
+        self.assertAlmostEqual(self.fly(k, 10, h), h, delta=0.05)
+
+    def test_hold_ignores_the_face(self):
+        self.assertAlmostEqual(self.fly(aim.HeightKeeper(), 10, 2.5, face=1.0), 2.5, delta=0.01)
+
+    def test_face_mode(self):
+        k = aim.HeightKeeper(face=True)
+        h = self.fly(k, 1, 2.6, face=1.6)
+        self.assertGreater(h, 2.25)                                  # slowly
+        h = self.fly(k, 10, h, face=1.6)
+        self.assertAlmostEqual(h, 2.1, delta=0.15)
+        self.assertAlmostEqual(self.fly(k, 10, h), h, delta=0.05)    # face lost: stays
+        self.assertAlmostEqual(self.fly(k, 10, h, face=0.4), 1.5, delta=0.15)     # lower limit
+        self.assertAlmostEqual(self.fly(k, 20, h, face=4.0), 3.0, delta=0.15)     # upper limit
+
+    def test_face_mode_keeps_the_pilots_offset(self):
+        k = aim.HeightKeeper(face=True)
+        h = self.fly(k, 10, 2.1, face=1.6)
+        h = self.fly(k, 3, h, pilot=-0.5, face=1.6)
+        self.assertAlmostEqual(self.fly(k, 10, h, face=1.6), h, delta=0.15)       # 3.6 m, above the limit
 
 
 class TestHeadingTracker(unittest.TestCase):

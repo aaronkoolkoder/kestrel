@@ -7,7 +7,8 @@
 #   sudo systemctl daemon-reload            (do NOT enable it: turret stays the boot default)
 #
 # Cautious first-test settings: keeps 2.5 m away, 0.5 m/s forward, 0.3 m/s back.
-# The drone only follows after the pilot flips SwC to the middle (Offboard).
+# It holds its height. To stay 0.5 m above the face instead, add  --height face  to ExecStart.
+# The drone only follows after the pilot flips SwC down (Offboard).
 # Watch it live: journalctl -u follow -f     Video: http://<pi address>:8000
 
 [Unit]
