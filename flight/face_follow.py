@@ -2,13 +2,14 @@
 """Follow a face with the drone (Pi 4 + camera -> Pixhawk over MAVLink).
 
 SAFETY DESIGN
-  * This script NEVER arms, takes off, or changes flight mode.
+  * This script NEVER arms, takes off, or takes control.
   * The pilot takes off normally, then flips the RC mode switch to
       ArduPilot: GUIDED      PX4: OFFBOARD
     Only in that mode does the autopilot obey these commands. Flip back to
     Loiter/Position (or your usual mode) at any time to take control back instantly.
   * Commands are velocity requests (default max 1.5 m/s forward, 45 deg/s yaw).
-    It holds altitude unless --use-vertical is given.
+    It holds altitude unless --use-vertical is given or the pilot moves the throttle.
+    PX4: the tilt or turn stick also takes control back (flight/vehicle.py).
   * Keeps --distance metres from the face (worked out from the face's size in the image),
     flying forward faster the further behind it is. Turns by compass heading (aim.HeadingTracker).
   * Face missed for a frame or two -> carries on for 0.3 s; lost longer -> hover
@@ -190,6 +191,7 @@ try:
                                           vehicle.heading_deg() if vehicle else 0.0, t_frame, now))
 
         if vehicle:
+            vz = vehicle.climb_rate() or vz                  # the throttle changes the height
             vehicle.send_velocity(vx, 0.0, vz, yaw)
             status = f"{vehicle.mode}{' ARMED' if vehicle.armed else ''}" + \
                      (" [FOLLOWING]" if vehicle.in_control() else f" (switch to {vehicle.follow_mode} to follow)")

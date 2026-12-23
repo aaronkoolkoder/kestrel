@@ -22,7 +22,7 @@ STEP 3 - check it worked (search box at the top of the Parameters page)
   SER_TEL2_BAUD    = 921600 8N1
   COM_OF_LOSS_T    = 1.0 s
   COM_OBL_RC_ACT   = Position mode
-  COM_RC_OVERRIDE  = 3  (both boxes ticked: Auto modes + Offboard mode)
+  COM_RC_OVERRIDE  = 1  (only the Auto modes box ticked, not Offboard)
 
 STEP 4 - flight mode switch (has to be done by hand)
   1. Vehicle Setup > Flight Modes.
@@ -73,8 +73,11 @@ WHAT THESE SETTINGS DO
   COM_OF_LOSS_T = 1 s, COM_OBL_RC_ACT = Position
       If the Pi stops sending commands for 1 second, the drone switches to
       Position mode and holds still.
-  COM_RC_OVERRIDE = 3
-      Moving the RC sticks instantly takes control back from the Pi.
+  COM_RC_OVERRIDE = 1
+      In Offboard the Pi reads the sticks: throttle changes the height, tilt or
+      turn hands control back. With 3, PX4 cancels Offboard on any stick, the
+      throttle too. Use 1 only with the flight/vehicle.py that does this
+      (2026-12-23 or newer): with an older one the sticks do nothing there.
 
 WIRING (Pixhawk TELEM2 -> Raspberry Pi 4)
   TELEM2 pin 2 (TX)  -> Pi pin 10 (RX)

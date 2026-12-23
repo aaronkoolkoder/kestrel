@@ -100,9 +100,9 @@ class SimVehicle(real_vehicle.Vehicle):
         self._log(vx, yaw_rate)
         super().send_velocity(vx, vy, vz, yaw_rate)
 
-    def send_hold_and_yaw(self, north, east, down, yaw_rate):
+    def send_hold_and_yaw(self, north, east, down, yaw_rate, vz=0.0):
         self._log(0.0, yaw_rate)
-        super().send_hold_and_yaw(north, east, down, yaw_rate)
+        super().send_hold_and_yaw(north, east, down, yaw_rate, vz)
 
 
 real_vehicle.Vehicle = SimVehicle

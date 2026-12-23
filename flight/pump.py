@@ -19,8 +19,10 @@ import time
 
 
 class Pump:
-    """Fires timed bursts on a background thread so the camera loop never blocks.
-    The pump is always switched off: after each burst, on close(), and at exit."""
+    """Runs the pump for a set time on a background thread so the camera loop never blocks.
+    burst(s) runs it once. spray(s) keeps it running for another s seconds from now: called
+    every frame it sprays without a break, and it stops by itself if the caller hangs.
+    The pump is always switched off: when the time is up, on stop(), on close(), and at exit."""
 
     def __init__(self, pin=18, fake=False, log=print):
         self.log = log
@@ -29,15 +31,15 @@ class Pump:
         if not fake:
             from gpiozero import OutputDevice
             self.dev = OutputDevice(pin, active_high=True, initial_value=False)
-        self._lock = threading.Lock()
-        self._stop = threading.Event()
-        self._busy = False
+        self._change = threading.Condition()
+        self._until = 0.0             # time.monotonic() when the pump goes off
+        self._busy = self._closed = False
         self.pin = pin
         atexit.register(self.close)
 
     def _set(self, on):
         dev = self.dev
-        if dev is None or (on and self._stop.is_set()):
+        if dev is None or (on and self._closed):
             return
         try:
             dev.on() if on else dev.off()
@@ -45,31 +47,47 @@ class Pump:
             pass  # device already closed by close()
 
     def burst(self, seconds=0.3):
-        """Start a burst. Returns False if one is already running."""
-        with self._lock:
-            if self._busy or self._stop.is_set():
+        """Run once for this long. Returns False if the pump is already running."""
+        return False if self._busy else self.spray(seconds)
+
+    def spray(self, seconds=0.3):
+        """Start the pump, or keep it running, until `seconds` from now."""
+        with self._change:
+            if self._closed:
                 return False
-            self._busy = True
-        threading.Thread(target=self._run, args=(seconds,), daemon=True).start()
+            self._until = time.monotonic() + seconds
+            if not self._busy:
+                self._busy = True
+                threading.Thread(target=self._run, daemon=True).start()
         return True
 
-    def _run(self, seconds):
-        try:
-            self.log(f"PUMP ON  ({seconds:.2f} s){' [fake]' if self.fake else ''}")
-            self._set(True)
-            self._stop.wait(seconds)   # returns early if close() is called
-        finally:
-            self._set(False)
-            self.log("PUMP OFF")
-            with self._lock:
+    def stop(self):
+        """Switch off now."""
+        with self._change:
+            self._until = 0.0
+            self._change.notify_all()
+
+    def _run(self):
+        t0 = time.monotonic()
+        self.log(f"PUMP ON{' [fake]' if self.fake else ''}")
+        with self._change:
+            try:
+                if self._until > time.monotonic():
+                    self._set(True)
+                while (left := self._until - time.monotonic()) > 0:
+                    self._change.wait(left)
+            finally:
+                self._set(False)
                 self._busy = False
+        self.log(f"PUMP OFF ({time.monotonic() - t0:.2f} s)")
 
     def busy(self):
         return self._busy
 
     def close(self):
-        self._stop.set()
+        self._closed = True
         self._set(False)
+        self.stop()
         if self.dev is not None:
             self.dev.close()
             self.dev = None

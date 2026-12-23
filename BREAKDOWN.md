@@ -40,7 +40,7 @@ The drone carries a Raspberry Pi with a camera. The Pi **recognizes a specific p
 | Face looks **big** (person closer than 2 m) | **Backs off**, up to 0.5 m/s |
 | Face is centered and the right size | Holds position |
 | **No face** in view | **Hovers** in place |
-| Height | Stays fixed (we don't climb or descend for now) |
+| Height | Stays fixed. The pilot can change it with the throttle (section 4) |
 
 4. **Send it.** The Pi sends the Pixhawk a MAVLink speed command ("go forward 0.4 m/s, turn right 10°/s"). PX4 handles the actual flying.
 
@@ -48,18 +48,20 @@ The drone carries a Raspberry Pi with a camera. The Pi **recognizes a specific p
 
 ## 4. Who's in control (important)
 
-The Pi **never** arms the drone, takes off or changes flight mode. The pilot does all of that.
+The Pi **never** arms the drone, takes off or takes control. The pilot does all of that.
 
 ```
  Take off in POSITION mode (SwC up) ──► flip SwC down (OFFBOARD) ──► drone follows the face
                                               │
-                                              └── flip SwC up (or move the sticks) ──► pilot has control again
+                                              └── flip SwC up (or push tilt/turn) ──► pilot has control again
 ```
 The switch has a third position, middle, for turret mode (the water gun). See section 5.
 
 Safety nets already planned in PX4:
 - **Pi crashes or the cable comes loose:** after 1 second PX4 switches to **Position mode** and holds still.
-- **Pilot moves the sticks:** PX4 drops out of Offboard **immediately**.
+- **Pilot pushes the tilt or turn stick:** the Pi asks PX4 for Position mode, and the pilot keeps control until SwC is moved. In the first second after flipping SwC it can take up to a second.
+- **Pilot moves the throttle:** tracking carries on and only the height changes. Middle = hold, up = climb, down = descend (not below about 1 m). It does nothing until it has been in the middle once, so a throttle left up from the climb doesn't send the drone up. **Put it back in the middle before flipping SwC up.**
+- **The Pi can't read the sticks for 1.5 s:** it stops sending, and PX4 goes to Position mode.
 - **No face found:** the Pi tells the drone to hover.
 - **No GPS lock:** PX4 won't accept Offboard at all.
 
@@ -126,7 +128,7 @@ Everything is in the [`firmware/pixhawk/`](firmware/pixhawk/) folder. Full click
 | `SER_TEL2_BAUD` | 921600 | Link speed |
 | `COM_OF_LOSS_T` | 1.0 s | How long without Pi commands before the failsafe kicks in |
 | `COM_OBL_RC_ACT` | Position mode | What the failsafe switches to |
-| `COM_RC_OVERRIDE` | 3 | Moving the sticks overrides Offboard (and Auto modes) |
+| `COM_RC_OVERRIDE` | 1 | Sticks override Auto modes; in Offboard the Pi reads them instead, so the throttle doesn't cancel tracking (was 3) |
 
 **Please also check:**
 - The Pixhawk gets a **GPS lock** and **Position mode holds steady** in a test hover. Offboard needs a good position estimate.

@@ -122,41 +122,49 @@ def pick_target(targets, prev=None, switch_ratio=1.3, min_iou=0.3):
 
 
 class FireRule:
-    """Decides when to fire a water burst.
+    """Decides when the pump runs. Call update() once per frame.
 
-    Fires only when ALL of these hold:
+    Starts spraying when ALL of these hold:
       * allowed is True (the caller's safety gate: --fire given, OFFBOARD, armed...)
       * the target has been within +-tolerance of the crosshair for `frames` frames in a row
       * the target box is at least `min_height` of the image height (close enough to hit)
       * in_range is True (the caller's distance check, e.g. turret.py --max-range)
-      * `cooldown` seconds have passed since the last burst
-      * fewer than `max_bursts` bursts so far (tank has limited water)
+      * less than `max_total` seconds sprayed so far (the tank is empty by then)
+    Then keeps spraying until the target has been off for `grace` seconds, or at once when
+    not allowed. After `max_on` seconds without a break the pump rests for `rest` seconds.
     """
 
-    def __init__(self, tolerance=0.05, frames=5, min_height=0.0, cooldown=1.5, max_bursts=20,
-                 clock=time.monotonic):
+    def __init__(self, tolerance=0.05, frames=5, min_height=0.0, grace=0.3, max_on=10.0, rest=1.5,
+                 max_total=30.0, clock=time.monotonic):
         self.tolerance, self.frames, self.min_height = tolerance, frames, min_height
-        self.cooldown, self.max_bursts = cooldown, max_bursts
+        self.grace, self.max_on, self.rest, self.max_total = grace, max_on, rest, max_total
         self.clock = clock
         self.streak = 0
-        self.bursts = 0
-        self.last_fire = -1e9
+        self.on = False
+        self.total = 0.0               # seconds sprayed
+        self.started = self.seen = self.last = 0.0
+        self.rest_until = -1e9
 
     def update(self, err, box_height_frac, allowed, in_range=True):
-        """Call once per frame. err=None means no target. Returns True if it should fire now."""
+        """err=None means no target. Returns True while the pump should run."""
+        now = self.clock()
         on_target = (err is not None and abs(err) <= self.tolerance
                      and box_height_frac >= self.min_height and in_range)
         self.streak = self.streak + 1 if on_target else 0
-        if not allowed or self.streak < self.frames:
-            return False
-        if self.bursts >= self.max_bursts or self.clock() - self.last_fire < self.cooldown:
-            return False
-        self.bursts += 1
-        self.last_fire = self.clock()
-        self.streak = 0
-        return True
+        if self.on:
+            self.total += now - self.last
+            if on_target:
+                self.seen = now
+            if now - self.started >= self.max_on:
+                self.rest_until = now + self.rest
+            if not allowed or now - self.seen > self.grace or now < self.rest_until or self.total >= self.max_total:
+                self.on, self.streak = False, 0
+        elif allowed and self.streak >= self.frames and now >= self.rest_until and self.total < self.max_total:
+            self.on, self.started, self.seen = True, now, now
+        self.last = now
+        return self.on
 
     def status(self):
-        if self.bursts >= self.max_bursts:
-            return "EMPTY (burst limit)"
-        return f"lock {min(self.streak, self.frames)}/{self.frames}  bursts {self.bursts}/{self.max_bursts}"
+        if self.total >= self.max_total:
+            return "EMPTY (spray limit)"
+        return f"lock {min(self.streak, self.frames)}/{self.frames}  sprayed {self.total:.1f}/{self.max_total:g} s"

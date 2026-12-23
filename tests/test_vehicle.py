@@ -17,7 +17,10 @@ import vehicle  # noqa: E402
 
 class FakeMav:
     def __init__(self):
-        self.sent = []
+        self.sent, self.commands = [], []
+
+    def command_long_send(self, *args):
+        self.commands.append(args)
 
     def set_position_target_local_ned_send(self, *args):
         self.sent.append((time.time(), args))
@@ -26,10 +29,14 @@ class FakeMav:
 def make_vehicle():
     v = object.__new__(vehicle.Vehicle)       # skip __init__: no serial port
     v.m = types.SimpleNamespace(mav=FakeMav(), target_system=1, target_component=1)
-    v.mavutil = types.SimpleNamespace(mavlink=types.SimpleNamespace(MAV_FRAME_BODY_NED=8, MAV_FRAME_LOCAL_NED=1))
+    v.mavutil = types.SimpleNamespace(mavlink=types.SimpleNamespace(MAV_FRAME_BODY_NED=8, MAV_FRAME_LOCAL_NED=1,
+                                                                MAV_CMD_DO_SET_MODE=176))
     v._send_lock = threading.Lock()
     v._last_sp, v._last_sp_time = None, 0.0
     v._headings = deque(maxlen=200)
+    v.px4, v.mode, v.follow_mode = True, "POSCTL", "OFFBOARD"
+    v.position, v.swc, v._rc_time = None, None, 0.0
+    v._init_sticks()
     threading.Thread(target=v._keepalive, daemon=True).start()
     return v
 
@@ -67,6 +74,85 @@ class TestKeepAlive(unittest.TestCase):
         last = v.m.mav.sent[-1][1]
         self.assertEqual(last[5:8], (3.0, -2.0, -1.8))
         self.assertEqual(last[-1], 0.0)
+
+
+class TestSticks(unittest.TestCase):
+    def setUp(self):
+        self.v = make_vehicle()
+        self.v.mode, self.v.swc, self.v.position = "OFFBOARD", 1500, (0.0, 0.0, -2.0)
+
+    def push(self, seconds=0.0, roll=0.0, pitch=0.0, throttle=0.0, yaw=0.0):
+        end = time.time() + seconds
+        while True:
+            self.v._rc_time = time.time()
+            self.v._sticks(roll, pitch, throttle, yaw)
+            if time.time() >= end:
+                return
+            time.sleep(0.05)
+
+    def test_throttle_waits_for_the_middle(self):
+        self.push(throttle=0.6)                    # still up from climbing when SwC is flipped
+        self.assertEqual(self.v.climb_rate(), 0.0)
+        self.push(throttle=0.05)
+        self.push(throttle=0.6)
+        self.assertLess(self.v.climb_rate(), -0.4)
+        self.push(throttle=-1.0)
+        self.assertAlmostEqual(self.v.climb_rate(), self.v.DESCEND)
+        self.push(throttle=-0.08)
+        self.assertEqual(self.v.climb_rate(), 0.0)
+
+    def test_throttle_never_hands_back_control(self):
+        self.push(0.5, throttle=1.0, yaw=0.3)      # the yaw stick gets nudged along with it
+        self.push(0.5, throttle=-1.0)
+        self.assertEqual(self.v.m.mav.commands, [])
+
+    def test_floor(self):
+        self.push()
+        self.v._home_z, self.v.position = -0.5, (0.0, 0.0, -1.4)     # 0.9 m above take-off
+        self.push(throttle=-1.0)
+        self.assertEqual(self.v.climb_rate(), 0.0)
+        self.push(throttle=1.0)
+        self.assertLess(self.v.climb_rate(), 0.0)  # may still climb
+
+    def test_pilot_flying_at_once(self):
+        self.push()
+        self.assertFalse(self.v.pilot_flying())
+        self.push(0.3, pitch=0.5)
+        self.assertTrue(self.v.pilot_flying())     # though the mode still says OFFBOARD
+        self.setUp()
+        self.v.swc = 1000
+        self.assertTrue(self.v.pilot_flying())
+
+    def test_stale_sticks_stop_the_climb_then_the_setpoints(self):
+        self.push()
+        self.push(throttle=1.0)
+        self.v._rc_time = time.time() - 0.6
+        self.assertEqual(self.v.climb_rate(), 0.0)
+        self.assertFalse(self.v._let_go())
+        self.v._rc_time = time.time() - 2
+        self.v.send_velocity(0.5, 0, 0, 0)
+        self.assertEqual(self.v.m.mav.sent, [])
+
+    def test_tilt_and_turn_hand_back_control(self):
+        for stick in ({"roll": -0.4}, {"pitch": 0.4}, {"yaw": 0.6}):
+            self.setUp()
+            self.push(0.3, **stick)
+            self.assertEqual(self.v.m.mav.commands[0][2:7], (176, 0, 1, 3, 0))      # Position mode
+
+    def test_one_bad_reading_is_ignored(self):
+        self.push(roll=1.0)
+        self.push(0.3)
+        self.assertEqual(self.v.m.mav.commands, [])
+
+    def test_pilot_keeps_control_until_the_switch_moves(self):
+        self.push(0.8, roll=0.5)                   # PX4 ignores the request here
+        self.assertTrue(self.v._let_go())
+        self.v.mode = "POSCTL"
+        self.push()
+        self.assertTrue(self.v._let_go())
+        self.v.swc = 1000
+        self.push()
+        self.assertFalse(self.v._let_go())
 
 
 class TestHeadings(unittest.TestCase):

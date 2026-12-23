@@ -67,6 +67,9 @@ SCENARIOS = {
                           "walks away at 1.4 m/s (faster than the 1 m/s forward limit)"),
     "follow_jog_away": ("follow", _path([(2.0, 0.0), (24.0, 0.0)], 2.0), 16, 1.8,
                         "jogs away at 2 m/s (faster than the 1.5 m/s limit), stops after 11 s (range test)"),
+    # ---- pilot's sticks while tracking: used by sim/stick_test.py ----
+    "turret_sticks": ("turret", lambda t: (2.5, 0.3), 60, 2.0, "person stands still 2.5 m away"),
+    "follow_sticks": ("follow", lambda t: (2.5, 0.3), 60, 2.0, "person stands still 2.5 m away"),
     # ---- camera stall in the middle of a run ----
     "turret_camera_stall": ("turret", lambda t: (4.0, 1.0), 14, 1.8,
                             "camera stops at t=5 s (as it did on the drone); what does PX4 do?"),

@@ -2,18 +2,20 @@
 """Turret mode: hover in place, turn to face a person, squirt water when they're centred.
 
 SAFETY DESIGN
-  * This script NEVER arms, takes off, or changes flight mode.
+  * This script NEVER arms, takes off, or takes control.
   * The pilot takes off in Position mode, then flips the RC mode switch to OFFBOARD.
     Only then does PX4 obey: it holds the spot where Offboard started and only turns (yaw).
-    Flip back to Position (or move the sticks) to take control back instantly.
+    Flip back to Position (or push the tilt or turn stick) to take control back instantly.
+    The throttle only changes the height, once it has been in the middle (flight/vehicle.py).
   * Aims by compass heading (aim.HeadingTracker): it knows which way the drone pointed when
     each frame was taken, so camera delay doesn't make it overshoot, and it matches a walking
     person's speed round the drone. Person lost -> keeps turning their way for --search s,
     then holds still.
   * Camera stops giving frames (3 s) -> pump off, hold sent, exit; turret.service restarts it.
   * The pump NEVER fires unless --fire is given. With a Pixhawk connected it also needs
-    the drone ARMED and in OFFBOARD. Bursts are short (0.3 s), with a cooldown and a
-    per-run limit. The pump is switched off on exit, Ctrl+C or crash.
+    the drone ARMED and in OFFBOARD. It sprays without a break while the person stays
+    centred, at most 10 s at a time and --max-spray s in all. The pump goes off when they
+    aren't, when the pilot takes over, if this script hangs, and on exit, Ctrl+C or crash.
   * Only aim at people who agreed to be sprayed.
 
 USAGE (on the Pi)
@@ -86,7 +88,6 @@ g = ap.add_argument_group("water")
 g.add_argument("--fire", action="store_true", help="allow the pump to fire at all")
 g.add_argument("--fake-pump", action="store_true", help="print instead of switching GPIO")
 g.add_argument("--pin", type=int, default=18, help="pump MOSFET gate, BCM numbering (18 = pin 12)")
-g.add_argument("--burst", type=float, default=0.3, help="seconds per burst")
 g.add_argument("--lock-frames", type=int,
                help="frames in a row on target before firing (default: half a second's worth at --rate)")
 g.add_argument("--tolerance", type=float, default=0.05, help="'centred' = within +-this offset")
@@ -94,8 +95,7 @@ g.add_argument("--min-height", type=float, default=0.0,
                help="fire only if the person's box is at least this fraction of image height (range limit)")
 g.add_argument("--max-range", type=float, default=5.0,
                help="face mode: fire only at faces estimated at most this many metres away (0 = no limit)")
-g.add_argument("--cooldown", type=float, default=1.5, help="seconds between bursts")
-g.add_argument("--max-bursts", type=int, default=20, help="bursts per run (tank size)")
+g.add_argument("--max-spray", type=float, default=30.0, help="seconds of spraying per run (about one 150 ml tank)")
 g = ap.add_argument_group("testing")
 g.add_argument("--max-frames", type=int, default=0, help="stop after N frames (0 = run forever)")
 g.add_argument("--save", help="also write the annotated video to this .mp4 file")
@@ -103,8 +103,6 @@ g.add_argument("--snapshots", help="while in control (or in --dry-run), save the
                                    "once a second and whenever the target is lost; one subfolder per run")
 g.add_argument("--snapshot-limit", type=int, default=3000, help="delete the oldest runs beyond this many pictures")
 a = ap.parse_args()
-if a.burst > 1.0:
-    raise SystemExit("--burst over 1 s is not allowed.")
 if not 1 <= a.rate <= 30:
     raise SystemExit("--rate must be 1-30 frames per second.")
 if not 0.2 <= a.yaw_gain <= 5:
@@ -134,7 +132,7 @@ detector = PersonDetector(a.model) if a.detect == "person" else FaceDetector(
 cam = Camera(a.width, a.height, flip=a.flip, source=a.source, ev=a.ev, short=a.exposure == "short",
              fast=a.exposure == "fast")
 print(f"Camera: {cam.kind}", flush=True)
-rule = aim.FireRule(a.tolerance, a.lock_frames, a.min_height, a.cooldown, a.max_bursts)
+rule = aim.FireRule(a.tolerance, a.lock_frames, a.min_height, max_total=a.max_spray)
 tracker = aim.HeadingTracker(a.yaw_gain, a.max_yaw, a.deadband, a.search)
 writer = None
 if a.port:
@@ -207,7 +205,8 @@ snaps = Snapshots(a.snapshots, a.snapshot_limit) if a.snapshots else None
 
 # ---------------- Main loop ----------------
 print("Running. Ctrl+C to stop.", flush=True)
-hold = None            # (north, east, down) latched when Offboard starts
+hold = None            # (north, east, down) latched when Offboard starts; the throttle moves `down`
+t_hold = time.time()
 tgt = None             # person being tracked (kept until someone is clearly nearer)
 frames, last_print, fps, t_prev = 0, 0.0, 0.0, time.time()
 stalled = False        # camera stopped giving frames -> exit, so turret.service restarts us
@@ -241,7 +240,7 @@ try:
         # --- supervisor: may the pump fire? ---
         if vehicle:
             in_ctrl = vehicle.in_control()
-            allowed = a.fire and in_ctrl and vehicle.armed
+            allowed = a.fire and in_ctrl and vehicle.armed and not vehicle.pilot_flying()
         else:
             in_ctrl = False
             allowed = a.fire
@@ -249,7 +248,9 @@ try:
         dist = aim.face_distance(tgt[2] / W, a.hfov) if tgt is not None and a.detect == "face" else None
         in_range = not a.max_range or dist is None or dist <= a.max_range
         if rule.update(err, h_frac, allowed, in_range):
-            pump.burst(a.burst)
+            pump.spray(0.3)              # keeps it on; goes off by itself if this loop hangs
+        elif pump:
+            pump.stop()
         firing = bool(pump and pump.busy())
 
         # --- send to PX4 (always streaming, so Offboard can be switched on) ---
@@ -261,8 +262,12 @@ try:
                     print(f"OFFBOARD: holding N {hold[0]:.1f} E {hold[1]:.1f} D {hold[2]:.1f}", flush=True)
             else:
                 hold = None
+            vz, dt, t_hold = vehicle.climb_rate(), min(0.2, time.time() - t_hold), time.time()
             if hold is not None:
-                vehicle.send_hold_and_yaw(*hold, yaw_rad)
+                if vz and vehicle.has_position():
+                    z = vehicle.position[2]             # stay near the drone, so it stops when the stick does
+                    hold = (*hold[:2], max(z - 0.5, min(z + 0.5, hold[2] + vz * dt)))
+                vehicle.send_hold_and_yaw(*hold, yaw_rad, vz)
             elif vehicle.has_position():
                 vehicle.send_hold_and_yaw(*vehicle.position, 0.0)   # ready: hold here when switched
             else:
@@ -311,6 +316,6 @@ finally:
     cam.close()
     if writer:
         writer.release()
-    print(f"Stopped: pump off, sent hold. Bursts fired: {rule.bursts}", flush=True)
+    print(f"Stopped: pump off, sent hold. Sprayed: {rule.total:.1f} s", flush=True)
     if stalled:
         os._exit(3)    # Picamera2's threads can keep a stalled process alive; systemd restarts it in 5 s

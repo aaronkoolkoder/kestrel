@@ -58,7 +58,7 @@ class TestPickTarget(unittest.TestCase):
 class TestFireRule(unittest.TestCase):
     def setUp(self):
         self.clock = FakeClock()
-        self.rule = aim.FireRule(tolerance=0.05, frames=3, cooldown=1.5, max_bursts=2, clock=self.clock)
+        self.rule = aim.FireRule(tolerance=0.05, frames=3, max_on=10, rest=1.5, max_total=15, clock=self.clock)
 
     def feed(self, n, err=0.0, h=0.5, allowed=True):
         return [self.rule.update(err, h, allowed) for _ in range(n)]
@@ -77,13 +77,39 @@ class TestFireRule(unittest.TestCase):
     def test_not_allowed_never_fires(self):
         self.assertFalse(any(self.feed(10, allowed=False)))
 
-    def test_cooldown_and_limit(self):
-        self.assertTrue(self.feed(3)[-1])
-        self.assertFalse(any(self.feed(5)))      # still in cooldown
-        self.clock.t += 2
-        self.assertTrue(any(self.feed(3)))       # second burst
-        self.clock.t += 10
-        self.assertFalse(any(self.feed(10)))     # limit of 2 reached
+    def run_for(self, seconds, err=0.0, allowed=True):
+        out = []
+        for _ in range(round(seconds * 10)):
+            self.clock.t += 0.1
+            out.append(self.rule.update(err, 0.5, allowed))
+        return out
+
+    def test_sprays_without_a_break(self):
+        self.feed(3)
+        self.assertTrue(all(self.run_for(5)))
+        self.assertAlmostEqual(self.rule.total, 5.0)
+
+    def test_short_miss_keeps_spraying_long_one_stops(self):
+        self.feed(3)
+        self.run_for(1)
+        self.assertTrue(all(self.run_for(0.2, err=None)))
+        self.assertTrue(all(self.run_for(1)))
+        self.assertFalse(self.run_for(0.5, err=None)[-1])
+        self.assertEqual(self.feed(3), [False, False, True])     # has to lock on again
+
+    def test_stops_at_once_when_not_allowed(self):
+        self.feed(3)
+        self.run_for(1)
+        self.assertFalse(self.run_for(0.1, allowed=False)[0])
+
+    def test_rest_and_limit(self):
+        self.feed(3)
+        out = self.run_for(11)
+        self.assertTrue(all(out[:99]))
+        self.assertFalse(any(out[101:]))         # resting after 10 s
+        self.run_for(20)
+        self.assertLess(self.rule.total, 15.2)   # limit of 15 s reached
+        self.assertFalse(self.rule.on)
         self.assertIn("EMPTY", self.rule.status())
 
     def test_min_height(self):

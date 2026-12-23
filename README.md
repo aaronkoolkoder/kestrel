@@ -65,7 +65,7 @@ Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/
 | `flight/vehicle.py` | Pixhawk MAVLink link shared by `face_follow.py` and `turret.py` |
 | `flight/pump.py` | Water pump on GPIO18 through a MOSFET. Run it alone for a bench/LED test |
 | `flight/turret.service` | systemd unit that starts turret mode at boot |
-| `flight/turret-face-mode.conf` | Our drone's own settings on top of it: face mode, aim correction, 3 m firing limit, firing on, 100 bursts |
+| `flight/turret-face-mode.conf` | Our drone's own settings on top of it: face mode, aim correction, 3 m firing limit, firing on |
 | `flight/follow.service` | systemd unit for follow mode (slow test settings), started by the mode switch |
 | `flight/modeswitch.py`, `flight/modeswitch.service` | Runs turret or follow mode to match the RC mode switch (SwC) |
 | `flight/mode.sh` | Swap turret/follow by hand, or show which is running |
@@ -74,7 +74,7 @@ Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/
 | `firmware/arduino/serial_test/` | Arduino serial test sketch |
 | **tests/** | |
 | `tests/test_opencv.py`, `tests/test_camera.py`, `tests/test_arduino.py` | Hardware checks |
-| `tests/test_face_finder.py`, `tests/test_vehicle.py`, `tests/test_calibrate_lens.py` | Unit tests, run the same way |
+| `tests/test_face_finder.py`, `tests/test_vehicle.py`, `tests/test_pump.py`, `tests/test_calibrate_lens.py` | Unit tests, run the same way |
 | `tests/test_aim.py` | Unit tests for `aim.py` (`python3 tests/test_aim.py -v`, runs anywhere) |
 | **scripts/** | |
 | `scripts/setup.sh` | Installs the Pi packages (needs internet) |
@@ -94,7 +94,7 @@ python3 flight/face_follow.py --dry-run --target Aaron
 Camera page won't load over a direct Ethernet cable? The Pi may only have an IPv6 address there, and the page is IPv4. Run `ssh -N -L 8000:127.0.0.1:8000 drone@raspberrypi.local` on the PC and open http://localhost:8000 instead.
 
 ## Turret mode (water gun)
-The drone holds its spot (Position hold from GPS, so **outdoors only**) and only turns (yaw) to keep the nearest person (biggest box) on the crosshair. It stays locked on that person and only switches when someone else's box is clearly bigger (`--switch-ratio`, default 1.3x), so two people at about the same distance don't make it twitch back and forth. When the person stays within ±5% of the crosshair for about half a second (8 frames at 15 fps), it fires a 0.3 s burst. After that it waits 1.5 s, and it stops after `--max-bursts` (default 20, about 6 s of spraying; our drone uses 100 so the tank runs out first).
+The drone holds its spot (Position hold from GPS, so **outdoors only**) and only turns (yaw) to keep the nearest person (biggest box) on the crosshair. It stays locked on that person and only switches when someone else's box is clearly bigger (`--switch-ratio`, default 1.3x), so two people at about the same distance don't make it twitch back and forth. When the person stays within ±5% of the crosshair for about half a second (8 frames at 15 fps), it sprays without a break until they leave it (0.3 s of grace for a missed frame). It rests 1.5 s after 10 s of spraying, and stops after `--max-spray` (30 s, about one tank).
 
 Person detection needs **64-bit Pi OS** (Ultralytics/PyTorch don't run on 32-bit). On 32-bit, use `--detect face`.
 The camera is mounted the right way up, so the commands below have no `--flip`. Add `--flip` only if the picture at :8000 is upside down.
@@ -152,6 +152,7 @@ sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumb
 - Laptop/simulator test: `--source video.mp4` instead of the camera, and `--device udpin:0.0.0.0:14540` for PX4 SITL.
 - **Simulator:** open `sim/simulator/index.html` in a browser (nothing to install). It's this drone's measured weight, lift, motors, battery and water jet, flown by a copy of PX4's control code with our settings, plus the turret and follow logic. *Fly* tests a flight first (water, wind, weak battery, weak motor, a walking person). *Real flights* plays 27 logged flights next to a simulated drone that gets the same stick inputs. With PX4 holding height, motor power matches the real flights within about 1% and height mostly within 0.5 m. Hand-flown flights drift apart, because nobody corrects the simulated drone. The drone is modelled from photos and standard part sizes; leg height, camera and nozzle positions are good to about 1 cm. It needs a browser with graphics acceleration on to run cool; without it, it still works, but slower.
   - `node sim/simulator/check.js` compares every flight, `node sim/simulator/battery_test.js` tests the battery warning, `python sim/simulator/extract_flights.py <log or folder>` adds new logs (without GPS locations), `python sim/simulator/build.py` packs everything into one file for a phone.
+- **Stick test:** `sim/stick_test.py` flies both scripts in PX4 SITL with a simulated transmitter: throttle changes the height, tilt takes over.
 - **Closed-loop simulation:** `sim/run_sim.py` flies the real `turret.py` / `face_follow.py` in PX4 SITL (Gazebo x500) with a virtual camera and face detector timed like the Pi (simulated people walk, jog, run; camera stalls). `python3 sim/analyze.py` writes plots and a summary to `sim/out/`. See the top of `sim/run_sim.py` for how to start PX4.
 
 ### Spray test
@@ -223,8 +224,8 @@ Arm and take off with SwC **up**; flip **up** to take back control at any time. 
 **Before each flight:** camera lens clean (a smudge hazes the picture and cuts the face range), battery strapped down (it fell out of contact in flight once), props firm (finger-tight nut plus an eighth of a turn with a wrench), kill switch off, SwC up, 10+ satellites.
 
 ## Safety
-- `face_follow.py` and `turret.py` **never arm, take off or switch modes.** The pilot takes off in Position (SwC up), then flips SwC to middle or down to hand over control, and flips back **up** to take it back.
-- No face in view → hover. Pi stops talking for 1 s → PX4 drops to Position mode. Moving the sticks → the pilot takes over instantly.
+- `face_follow.py` and `turret.py` **never arm, take off or take control.** The pilot takes off in Position (SwC up), then flips SwC to middle or down to hand over control, and flips back **up** to take it back.
+- No face in view → hover. Pi stops talking for 1 s → PX4 drops to Position mode. Tilt or turn stick → the pilot takes over. The throttle only changes the height, once it has been in the middle (needs `COM_RC_OVERRIDE` = 1; see BREAKDOWN.md section 4).
 - Turret mode: only spray people who agreed to it. Under Transport Canada basic rules, anyone within 30 m who isn't part of your crew counts as a bystander, so check how that applies before flying near the people you're targeting.
 - Test in this order: dry run → bench with **props off** → open field, low speed.
 - In Canada, follow Transport Canada drone rules (registration and pilot certificate over 250 g; keep 30 m from bystanders under basic operations).

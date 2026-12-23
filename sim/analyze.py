@@ -82,8 +82,8 @@ def analyse(name, tag, base):
     if off_ctrl:
         res["max_yawspeed"] = max(abs(r["yawspeed"]) for r in off_ctrl)
     txt = open(base + "_pi.txt").read()
-    m = re.search(r"Bursts fired: (\d+)", txt)
-    res["bursts"] = int(m.group(1)) if m else None
+    m = re.search(r"Sprayed: ([\d.]+)", txt)
+    res["sprayed"] = float(m.group(1)) if m else None
     if script == "turret" and off_ctrl:
         n0, e0 = off_ctrl[0]["n"], off_ctrl[0]["e"]
         res["drift"] = max(math.hypot(r["n"] - n0, r["e"] - e0) for r in off_ctrl)
@@ -166,7 +166,7 @@ def main():
     results = [analyse(*r) for r in runs()]
     by = {(r["name"], r["tag"]): r for r in results}
     lines = []
-    lines.append("TURRET (holds position, turns)                    seen%  on-target%  mean|off|  mean err deg  max yaw  drift m  bursts")
+    lines.append("TURRET (holds position, turns)                    seen%  on-target%  mean|off|  mean err deg  max yaw  drift m  sprayed s")
     for name in SCENARIOS:
         if SCENARIOS[name][0] != "turret" or name in STALL_AT:
             continue
@@ -176,7 +176,7 @@ def main():
                 continue
             lines.append(f"  {name:<22} {tag:<4} {r['seen_pct']:5.0f}  {fmt(r.get('on_target_pct'), '{:9.0f}')}"
                          f"  {fmt(r.get('mean_off'), '{:9.3f}')}  {fmt(r.get('mean_err_deg'), '{:12.1f}')}"
-                         f"  {fmt(r.get('max_yawspeed'), '{:7.0f}')}  {fmt(r.get('drift'), '{:7.2f}')}  {r.get('bursts')}")
+                         f"  {fmt(r.get('max_yawspeed'), '{:7.0f}')}  {fmt(r.get('drift'), '{:7.2f}')}  {r.get('sprayed')}")
             if name == "turret_side_step":
                 for (ts, ov), tj in zip(r["settle"], (4, 10)):
                     lines.append(f"      jump at {tj:>2} s: centred and steady after {fmt(ts)} s, overshoot {100 * ov:.0f}% of the jump")
