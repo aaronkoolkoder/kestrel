@@ -63,8 +63,8 @@ g.add_argument("--rate", type=float, default=10.0,
                help="max frames per second (a Pi 4 on 32-bit Pi OS manages ~15 in face mode)")
 g.add_argument("--ev", type=float, default=1.0,
                help="Pi camera exposure compensation in stops (+1 = twice as bright: faces against a bright sky)")
-g.add_argument("--exposure", choices=["normal", "short"], default="normal",
-               help="Pi camera: 'short' blurs less but came out a third darker indoors; in sun it changes little")
+g.add_argument("--exposure", choices=["fast", "normal", "short"], default="fast",
+               help="Pi camera: 'fast' holds about 2 ms so motor vibration doesn't smear the picture (grainier)")
 g.add_argument("--hold", type=float, default=0.7,
                help="face mode: seconds a lost face is still looked for where it was before giving up")
 g.add_argument("--relock", type=float, default=2.0,
@@ -131,7 +131,8 @@ detector = PersonDetector(a.model) if a.detect == "person" else FaceDetector(
     target=a.target, window=not a.no_window,
     max_width=aim.face_frac(a.min_range, a.hfov) if a.min_range > 0 else None,
     miss_limit=max(1, round(a.hold * a.rate)), relock_frames=round(a.relock * a.rate))
-cam = Camera(a.width, a.height, flip=a.flip, source=a.source, ev=a.ev, short=a.exposure == "short")
+cam = Camera(a.width, a.height, flip=a.flip, source=a.source, ev=a.ev, short=a.exposure == "short",
+             fast=a.exposure == "fast")
 print(f"Camera: {cam.kind}", flush=True)
 rule = aim.FireRule(a.tolerance, a.lock_frames, a.min_height, a.cooldown, a.max_bursts)
 tracker = aim.HeadingTracker(a.yaw_gain, a.max_yaw, a.deadband, a.search)

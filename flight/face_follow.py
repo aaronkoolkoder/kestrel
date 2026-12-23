@@ -68,8 +68,8 @@ ap.add_argument("--no-window", action="store_true",
                 help="only search the shrunk whole frame, no full-resolution sections (halves the range)")
 ap.add_argument("--ev", type=float, default=1.0,
                 help="Pi camera exposure compensation in stops (+1 = twice as bright: faces against a bright sky)")
-ap.add_argument("--exposure", choices=["normal", "short"], default="normal",
-                help="Pi camera: 'short' blurs less but came out a third darker indoors; in sun it changes little")
+ap.add_argument("--exposure", choices=["fast", "normal", "short"], default="fast",
+                help="Pi camera: 'fast' holds about 2 ms so motor vibration doesn't smear the picture (grainier)")
 ap.add_argument("--hold", type=float, default=0.7,
                 help="seconds a lost face is still looked for where it was before giving up")
 ap.add_argument("--relock", type=float, default=2.0,
@@ -111,7 +111,8 @@ db = faces.load_db()
 if a.target and a.target not in db:
     raise SystemExit(f"'{a.target}' is not enrolled. Enrolled: {', '.join(db) or 'nobody'}")
 
-cam = Camera(W, H, flip=a.flip, ev=a.ev, short=a.exposure == "short")
+cam = Camera(W, H, flip=a.flip, ev=a.ev, short=a.exposure == "short",
+             fast=a.exposure == "fast")
 print(f"Camera: {cam.kind}", flush=True)
 if a.port:
     mjpeg.start(a.port)

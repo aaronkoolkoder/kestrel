@@ -5,11 +5,17 @@ Always returns BGR frames so OpenCV can use them directly.
   Camera(flip=True)              rotate 180 (camera mounted upside down)
   Camera(source="clip.mp4")      a video file instead (testing on a laptop); read() -> None at the end
   Camera(ev=1.0, short=True)     Pi camera: 1 stop brighter, and favour short exposures (less blur)
+  Camera(ev=1.0, fast=True)      Pi camera: about 2 ms exposures, for flying
 
 Bright days: auto exposure sets itself by the whole picture, so with a bright sky in view a
 face comes out dark and scores low with YuNet (~0.7 in flight). ev=+1 brightens the picture
 (the sky may turn white, which doesn't matter). short=True limits the exposure time, so turning
-blurs less, but in a dim room the picture came out a third darker. In sun exposures are short anyway.
+blurs less, but in a dim room the picture came out a third darker.
+
+fast=True: the normal rules lengthen the exposure to 10 ms before raising the gain past 2, which on
+a dull day is about one turn of the motors. All pictures saved in flight on 2026-12-23 were smeared,
+while the same camera was sharp with the motors off. fast=True stays at 2 ms, raises the gain first
+(grainier) and only lengthens the exposure once the gain reaches 8, so dim rooms still work.
 
 If the Pi camera stops delivering frames, read() raises CameraStalled instead of waiting
 forever (on the drone it stalled every 1-8 minutes; a fresh process gets it back).
@@ -17,6 +23,27 @@ forever (on the drone it stalled every 1-8 minutes; a fresh process gets it back
 import concurrent.futures
 
 import cv2
+
+
+FAST_RULES = {"shutter": [100, 2000, 4000, 10000, 33333],   # us
+              "gain": [1.0, 8.0, 8.0, 8.0, 12.0]}
+
+
+def _open_picam(Picamera2, fast):
+    """The Pi camera, with FAST_RULES in place of its normal exposure rules when `fast`."""
+    if fast:
+        try:
+            model = Picamera2.global_camera_info()[0]["Model"]
+            tuning = Picamera2.load_tuning_file(f"{model}.json")
+            agc = Picamera2.find_tuning_algo(tuning, "rpi.agc")
+            for channel in agc.get("channels", [agc]):
+                channel["exposure_modes"]["normal"] = FAST_RULES
+            picam = Picamera2(tuning=tuning)
+            print("Camera: fast exposures (about 2 ms)", flush=True)
+            return picam
+        except Exception as e:
+            print(f"(Fast exposures not available, using normal ones: {e})", flush=True)
+    return Picamera2()
 
 
 class CameraStalled(RuntimeError):
@@ -35,7 +62,8 @@ class Camera:
     FIRST_FRAME_TIMEOUT = 10.0   # s: the sensor needs a moment after start()
     TIMEOUT = 3.0                # s: then 30 frames missed in a row means it's stuck
 
-    def __init__(self, width=640, height=480, usb_index=0, flip=False, source=None, ev=0.0, short=False):
+    def __init__(self, width=640, height=480, usb_index=0, flip=False, source=None, ev=0.0, short=False,
+                 fast=False):
         self.kind = None
         self.picam = None
         self.cap = None
@@ -46,7 +74,7 @@ class Camera:
             try:
                 from picamera2 import Picamera2
                 if Picamera2.global_camera_info():
-                    self.picam = Picamera2()
+                    self.picam = _open_picam(Picamera2, fast)
                     kw = {}
                     if flip:
                         from libcamera import Transform
