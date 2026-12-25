@@ -45,3 +45,4 @@ The logs include GPS positions, so keep this repository private.
 | 35 | date unknown | 31 s log, motors armed, no takeoff | `log_35_UnknownDate.ulg` |
 | 36 | date unknown | 27 s log, motors armed, no takeoff | `log_36_UnknownDate.ulg` |
 | 37 | date unknown | 30 s log, motors armed, no takeoff | `log_37_UnknownDate.ulg` |
+| 38 | date unknown | 11 s log, motors armed, no takeoff | `log_38_UnknownDate.ulg` |
