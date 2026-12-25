@@ -48,3 +48,4 @@ The logs include GPS positions, so keep this repository private.
 | 38 | date unknown | 11 s log, motors armed, no takeoff | `log_38_UnknownDate.ulg` |
 | 39 | date unknown | 45 s log, motors armed, no takeoff | `log_39_UnknownDate.ulg` |
 | 40 | date unknown | 30 s in the air, Stabilized / Altitude | `log_40_UnknownDate.ulg` |
+| 41 | date unknown | 23 s log, motors armed, no takeoff | `log_41_UnknownDate.ulg` |
