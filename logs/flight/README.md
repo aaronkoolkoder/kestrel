@@ -56,3 +56,4 @@ The logs include GPS positions, so keep this repository private.
 | 46 | 2026-11-24 | 19 s in the air, Stabilized / Altitude | `log_46_2026-11-24-11-43-36.ulg` |
 | 47 | 2026-11-24 | 15 s in the air, Stabilized / Altitude | `log_47_2026-11-24-11-45-04.ulg` |
 | 48 | 2026-11-24 | 10 s in the air, Stabilized / Altitude | `log_48_2026-11-24-11-45-30.ulg` |
+| 49 | 2026-11-24 | 40 s in the air, Stabilized / Altitude | `log_49_2026-11-24-11-47-50.ulg` |
