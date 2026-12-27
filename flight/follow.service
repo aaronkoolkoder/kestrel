@@ -10,6 +10,9 @@
 # It holds its height. To stay 0.5 m above the face instead, add  --height face  to ExecStart.
 # --snapshots saves a picture a second (and when it loses the face) while following, in
 # ~/snapshots/run_NNN_follow, like turret mode does.
+# --fire sprays while following, by the same rules as turret mode (turret-face-mode.conf): face
+# centred, within 3 m, half a second locked on, 30 s in all. --aim-x and --aim-y must match that
+# file. To follow without water, unplug the pump battery.
 # The drone only follows after the pilot flips SwC down (Offboard).
 # Watch it live: journalctl -u follow -f     Video: http://<pi address>:8000
 
@@ -23,6 +26,6 @@ User=drone
 WorkingDirectory=/home/drone/kestrel
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONFAULTHANDLER=1
-ExecStart=/usr/bin/python3 /home/drone/kestrel/flight/face_follow.py --device /dev/ttyAMA0 --baud 921600 --rate 15 --port 8000 --distance 2.5 --max-fwd 0.5 --max-back 0.3 --snapshots /home/drone/snapshots
+ExecStart=/usr/bin/python3 /home/drone/kestrel/flight/face_follow.py --device /dev/ttyAMA0 --baud 921600 --rate 15 --port 8000 --distance 2.5 --max-fwd 0.5 --max-back 0.3 --aim-x -0.022 --aim-y -0.26 --max-range 3 --fire --snapshots /home/drone/snapshots
 Restart=always
 RestartSec=5

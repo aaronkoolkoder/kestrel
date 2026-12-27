@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Follow a face with the drone (Pi 4 + camera -> Pixhawk over MAVLink).
+"""Follow a face with the drone (Pi 4 + camera -> Pixhawk over MAVLink), and spray it with --fire.
 
 SAFETY DESIGN
   * This script NEVER arms, takes off, or takes control.
@@ -17,18 +17,25 @@ SAFETY DESIGN
     (still turning the way they went for --search s).
   * FLY AT ABOUT 2 m. With the camera level, from 3 m up a standing person's face is only
     in frame from ~1.9 m away, and faces are too small to detect beyond ~4-5 m.
-  * Camera stops giving frames (3 s) -> sends hover, exits. PX4 then leaves Offboard
+  * The pump NEVER fires unless --fire is given. The rules are turret.py's: the drone must be
+    ARMED and in OFFBOARD, and the face centred and within --max-range for half a second. At
+    most 10 s at a time and --max-spray s in all. The pump goes off when they aren't, when the
+    pilot takes over, if this script hangs, and on exit, Ctrl+C or crash.
+  * Only follow and spray people who agreed to it.
+  * Camera stops giving frames (3 s) -> pump off, sends hover, exits. PX4 then leaves Offboard
     (its Offboard-loss failsafe), instead of the script hanging mid-command.
 
 USAGE (on the Pi)
   python3 flight/face_follow.py --dry-run                        # no Pixhawk: prints commands, video at :8000
   python3 flight/face_follow.py --device /dev/ttyACM0            # Pixhawk on USB (bench test, PROPS OFF)
   python3 flight/face_follow.py --device /dev/ttyAMA0 --baud 921600 --target Aaron          # TELEM2 wiring
+  python3 flight/face_follow.py --dry-run --fire --fake-pump     # see when it WOULD spray
   --target NAME  follow only this enrolled person (python3 vision/faces.py enroll NAME); default: biggest face
 """
 import argparse
 import math
 import os
+import signal
 import sys
 import time
 
@@ -84,6 +91,14 @@ ap.add_argument("--relock", type=float, default=2.0,
                 help="seconds after that in which a face near the same spot is taken back at once")
 ap.add_argument("--min-range", type=float, default=0.5,
                 help="ignore faces nearer than this many metres, they're false ones (0 = off)")
+ap.add_argument("--aim-x", type=float, default=0.0, help="crosshair shift left/right (-1..1), from spray tests")
+ap.add_argument("--aim-y", type=float, default=0.0, help="crosshair shift up/down (-1..1), drawn only")
+ap.add_argument("--fire", action="store_true", help="allow the pump to fire at all")
+ap.add_argument("--fake-pump", action="store_true", help="print instead of switching GPIO")
+ap.add_argument("--pin", type=int, default=18, help="pump MOSFET gate, BCM numbering (18 = pin 12)")
+ap.add_argument("--tolerance", type=float, default=0.05, help="spray when the face is within +-this offset of the crosshair")
+ap.add_argument("--max-range", type=float, default=3.0, help="spray only at faces at most this many metres away")
+ap.add_argument("--max-spray", type=float, default=30.0, help="seconds of spraying per run (about one 150 ml tank)")
 ap.add_argument("--snapshots", help="while in control (or in --dry-run), save the annotated picture to this folder "
                                     "once a second and whenever the face is lost; one subfolder per run")
 ap.add_argument("--snapshot-limit", type=int, default=3000, help="delete the oldest runs beyond this many pictures")
@@ -109,7 +124,18 @@ def clamp(v, lo, hi):
     return max(lo, min(hi, v))
 
 
+# systemd stops this with SIGTERM: clean up as for Ctrl+C, so the pump can't be left running
+signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
+
 vehicle = None if a.dry_run else Vehicle(a.device, a.baud)
+
+pump = None
+if a.fire:
+    from pump import Pump
+    pump = Pump(a.pin, fake=a.fake_pump, log=lambda s: print(time.strftime("%H:%M:%S"), s, flush=True))
+rule = aim.FireRule(a.tolerance, max(1, round(a.rate / 2)), max_total=a.max_spray)
+AX, AY = int(W / 2 * (1 + a.aim_x)), int(H / 2 * (1 + a.aim_y))      # crosshair, pixels
+TOL = int(a.tolerance * W / 2)
 
 # ---------------- Vision ----------------
 detector, recognizer = faces.load_models()
@@ -175,13 +201,14 @@ try:
         finder.focus(box)                                       # look closer at this face next frame
 
         vx = vz = 0.0
-        bearing = face_up = None
+        bearing = err = face_up = None
         if box is not None:
             last_seen = time.time()
             x, y, w, h = box[:4]
             ex = ((x + w / 2) - W / 2) / (W / 2)          # -1 (left) .. +1 (right)
             ey = ((y + h / 2) - H / 2) / (H / 2)          # -1 (top)  .. +1 (bottom)
-            bearing = aim.bearing_deg(ex, a.hfov)
+            err = aim.offset(x + w / 2, W, a.aim_x)       # the same, from the crosshair
+            bearing = aim.bearing_deg(err, a.hfov)
             d = aim.face_distance(w / W, a.hfov)
             dist = d if dist is None else dist + 0.4 * (d - dist)
             gap = dist - a.distance                       # + = too far, - = too close
@@ -190,7 +217,7 @@ try:
             if vehicle and y > 1 and y + h < H - 1:       # not cut off by the top or bottom edge
                 face_up = aim.face_height(dist, ex, ey, a.tilt, *vehicle.tilt_deg(t_frame), a.hfov, H / W)
             cx, cy = int(x + w / 2), int(y + h / 2)
-            cv2.line(frame, (W // 2, H // 2), (cx, cy), (0, 255, 255), 2)
+            cv2.line(frame, (AX, AY), (cx, cy), (0, 255, 255), 2)
             label = f"{label} {dist:.1f} m"
         elif time.time() - last_seen < COAST:
             vx = vx_last                                  # one missed detection: don't brake
@@ -201,19 +228,35 @@ try:
         yaw = math.radians(tracker.update(bearing, heading_at_frame,
                                           vehicle.heading_deg() if vehicle else 0.0, t_frame, now))
 
+        # --- supervisor: may the pump fire? ---
+        in_ctrl = vehicle.in_control() if vehicle else False
+        allowed = a.fire and (not vehicle or in_ctrl and vehicle.armed and not vehicle.pilot_flying())
+        if rule.update(err, 0.0, allowed, dist is not None and dist <= a.max_range):
+            pump.spray(0.3)              # keeps it on; goes off by itself if this loop hangs
+        elif pump:
+            pump.stop()
+
         if vehicle:
             vz = keeper.update(*vehicle.heights(), vehicle.climb_rate(), face_up, now)
             vehicle.send_velocity(vx, 0.0, vz, yaw)
             status = f"{vehicle.mode}{' ARMED' if vehicle.armed else ''}" + \
-                     (" [FOLLOWING]" if vehicle.in_control() else f" (switch to {vehicle.follow_mode} to follow)")
+                     (" [FOLLOWING]" if in_ctrl else f" (switch to {vehicle.follow_mode} to follow)")
         else:
             status = "DRY RUN"
+        if a.fire:
+            status += f"  {rule.status()}"
+            color = (0, 0, 255) if pump.busy() else (255, 255, 255)
+            cv2.drawMarker(frame, (AX, AY), color, cv2.MARKER_CROSS, 30, 2)
+            for lx in (AX - TOL, AX + TOL):
+                cv2.line(frame, (lx, 0), (lx, H), (80, 80, 80), 1)
+            if pump.busy():
+                cv2.putText(frame, "FIRE", (W - 90, 55), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 3)
 
         cmd = f"fwd {vx:+.2f} m/s  yaw {math.degrees(yaw):+.0f} deg/s  down {vz:+.2f}"
         cv2.putText(frame, status, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
         cv2.putText(frame, cmd if box is not None or yaw else "no target -> hover",
                     (8, H - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
-        if snaps and (not vehicle or vehicle.in_control()):
+        if snaps and (in_ctrl or not vehicle):
             snaps.update(frame, box is not None, now)
         if a.port:
             mjpeg.publish(frame)
@@ -225,11 +268,13 @@ try:
 except KeyboardInterrupt:
     pass
 finally:
+    if pump:
+        pump.close()
     if vehicle:
         for _ in range(5):
             vehicle.send_velocity(0, 0, 0, 0)
             time.sleep(0.05)
     cam.close()
-    print("Stopped (sent hover command).", flush=True)
+    print(f"Stopped: pump off, sent hover. Sprayed: {rule.total:.1f} s", flush=True)
     if stalled:
         os._exit(3)    # Picamera2's threads can keep a stalled process alive

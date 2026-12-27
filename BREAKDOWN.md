@@ -75,7 +75,7 @@ Follow mode is `flight/face_follow.py`. The Pi runs it whenever the RC mode swit
 |---|---|---|---|
 | **Up** | Position: the pilot flies | keeps running whatever it was running | No |
 | **Middle** | Offboard | Turret mode: hover, turn to face people, spray | Yes, if the pump battery is plugged in |
-| **Down** | Offboard | **Follow mode**: keep a set distance from a face | Never |
+| **Down** | Offboard | **Follow mode**: keep a set distance from a face, spray | Yes, if the pump battery is plugged in |
 
 **How the switch works:** the Pixhawk passes the RC channels to the Pi. A small program on the Pi (`flight/modeswitch.py`) sees where SwC is and starts the matching program. Swapping takes about **5–7 seconds** while the camera restarts. During that time PX4 holds still in Position mode by itself, then the new program takes over. Flipping **up** gives the pilot control instantly, without waiting for anything.
 
@@ -91,6 +91,7 @@ Follow mode is `flight/face_follow.py`. The Pi runs it whenever the RC mode swit
 | Face lost | Hovers, and keeps turning the way they went for 1.5 s |
 | Camera freezes | Hovers; the program restarts itself |
 
+- **Spraying:** the same rules as turret mode: face centred, within 3 m and seen for about half a second. At most 10 s without a break and 30 s per run. It stops as soon as the pilot takes over.
 - **Which face:** the biggest one in view, so keep other people out of the picture. It can follow only one enrolled person instead (`--target NAME`, after `python3 vision/faces.py enroll NAME`).
 - **Height:** it holds the height it had when you flipped SwC, and corrects back to it if it drifts (it used to sink up to 0.4 m in 8 s). **Fly at about 2 m**: higher up, the camera can't see a nearby face.
 - **Height from the face (optional, off):** with `--height face` in `flight/follow.service` it stays 0.5 m above the face instead, moving at most 0.3 m/s. By itself it never goes below 1.5 m or above 3 m from the take-off point. No face seen: it holds its height. Turn this on once flight pictures are sharp.

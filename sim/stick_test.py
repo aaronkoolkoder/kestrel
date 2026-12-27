@@ -129,7 +129,7 @@ shutil.rmtree(log + "_snapshots", ignore_errors=True)
 pi = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "fake_pi.py"), "--log", log + "_pi.csv", "--miss", str(a.miss)]
                       + (["--drift", "0.05", "--tilt", "11"] if heights else []) + [name, "--",
                        "--device", f"udpin:0.0.0.0:{14540 + a.instance}", "--snapshots", log + "_snapshots"]
-                      + (["--distance", "2.5", "--max-fwd", "0.5"] if a.script != "turret" else [])
+                      + (["--distance", "2.5", "--max-fwd", "0.5", "--fire", "--fake-pump"] if a.script != "turret" else [])
                       + (["--height", a.script] if heights else []),
                       stdout=open(log + "_pi.txt", "w"), stderr=subprocess.STDOUT)
 
@@ -138,10 +138,18 @@ def pictures():
     return sorted(os.path.relpath(f, log + "_snapshots") for f in glob.glob(log + "_snapshots/*/*.jpg"))
 
 
+def sprays():
+    """(times the pump went on, True while it runs), from what the script printed."""
+    with open(log + "_pi.txt") as f:
+        text = f.read()
+    return text.count("PUMP ON"), text.count("PUMP ON") > text.count("PUMP OFF")
+
+
 try:
     rc[2] = 1750                                         # take off like the pilot does
     wait(lambda: height() - ground > 1.8, 20)
     time.sleep(1)
+    check(sprays()[0] == 0, "no spraying in Position mode, although the face is centred or near it")
     print("  SwC to the middle with the throttle still up", flush=True)
     rc[4] = MIDDLE
     check(wait(lambda: px["mode"] == "OFFBOARD", 3), "Offboard starts")
@@ -206,6 +214,9 @@ try:
     check(took is not None and took < 1.6, f"tilt stick: Position mode seen after {took or 99:.2f} s (reported once a second)")
     time.sleep(4)
     check(px["mode"] == "POSCTL", "the pilot keeps control")
+    n, running = sprays()
+    time.sleep(2)
+    check(n > 0 and not running and sprays() == (n, False), f"sprayed {n} times in control, not once the pilot took over")
     rc[4] = UP
     time.sleep(1.5)
     rc[4] = MIDDLE

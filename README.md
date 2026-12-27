@@ -21,8 +21,8 @@ The kestrel is the bird that can hang still in the wind, lock onto a target, and
 | Pixhawk link over TELEM2 (921600 baud) | ✅ working in flight |
 | Flying with the Pi on board | ✅ test flights December 2026, logs in [`logs/flight/`](logs/flight/) |
 | Turret mode: turn to face a person | ✅ tracked faces in flight (up to ~97 s, 240° of turning) |
-| Water gun | ✅ spray test on the ground, aim corrected; firing on (SwC middle), not yet fired in flight |
-| Face follow (SwC down) | 🛠 ground-tested switching; first flight next |
+| Water gun | ✅ sprayed in flight in both modes (December 27, 2026) |
+| Face follow (SwC down) | ✅ followed and sprayed a walking person in flight, up to ~90 s at a time |
 | Carrying a full tank (150 ml) | ⚠️ only on a fully charged battery, short gentle flights (see [Flying](#flying)) |
 | Person detection (YOLO) | ⏸ needs 64-bit Pi OS; the drone uses face detection |
 
@@ -61,7 +61,7 @@ Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/
 | `vision/stream.py` | Plain live video in the browser (no OpenCV) |
 | `vision/models/` | YuNet (MIT) and SFace (Apache-2.0) ONNX models from [opencv_zoo](https://github.com/opencv/opencv_zoo) |
 | **flight/** | |
-| `flight/face_follow.py` | The follow controller. Sends PX4 velocity setpoints; `--dry-run` to test without a drone |
+| `flight/face_follow.py` | The follow controller, which also sprays with `--fire`. Sends PX4 velocity setpoints; `--dry-run` to test without a drone |
 | `flight/turret.py` | **Turret mode** (water gun): hover in place, turn to face a person, squirt when centred. `--dry-run`, `--fire`, `--fake-pump` |
 | `flight/vehicle.py` | Pixhawk MAVLink link shared by `face_follow.py` and `turret.py` |
 | `flight/pump.py` | Water pump on GPIO18 through a MOSFET. Run it alone for a bench/LED test |
@@ -115,7 +115,7 @@ sudo cp ~/kestrel/flight/turret.service /etc/systemd/system/ && sudo systemctl d
 journalctl -u turret -f          # watch it
 sudo systemctl stop turret       # stop it before running camera/Pixhawk scripts by hand
 ```
-**Follow mode, picked with SwC:** `flight/follow.service` runs `face_follow.py` with cautious test settings (keeps 2.5 m away, 0.5 m/s forward, 0.3 m/s back). `flight/modeswitch.service` watches the RC mode switch (channel 5, which `vehicle.py` reads from the Pixhawk) and runs the matching program:
+**Follow mode, picked with SwC:** `flight/follow.service` runs `face_follow.py` with cautious test settings (keeps 2.5 m away, 0.5 m/s forward, 0.3 m/s back). It sprays by the same rules as turret mode (`--fire`; `--aim-x` and `--aim-y` must match `flight/turret-face-mode.conf`). `flight/modeswitch.service` watches the RC mode switch (channel 5, which `vehicle.py` reads from the Pixhawk) and runs the matching program:
 
 | SwC | PX4 mode | Pi runs |
 |---|---|---|
@@ -134,7 +134,7 @@ If the Pi camera stops giving frames (on the drone it stalled every 1-8 minutes)
 sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumber/51-kestrel-no-cameras.lua /etc/wireplumber/main.lua.d/
 ```
 
-- With a Pixhawk connected, the pump fires only when the drone is **armed and in Offboard**. Without `--fire` it never fires.
+- In both modes, with a Pixhawk connected, the pump fires only when the drone is **armed and in Offboard**. Without `--fire` it never fires.
 - In Offboard it holds the position it had when you flipped the switch. Flip back to Position to take over.
 - Spray hits off to one side? Shift the crosshair with `--aim-x 0.03` (positive = right).
 - **Aiming:** it turns toward the person by compass heading (`aim.HeadingTracker`). It remembers which way the drone pointed when each frame was taken, so camera delay doesn't make it overshoot, and it turns at the person's own speed round the drone, so it keeps a walking person centred and can fire at them. Lost them? It keeps turning their way for `--search 1.5` s, then holds. `--yaw-gain 1.5` = deg/s of turn per degree off target; `--max-yaw 45` caps it (PX4 itself allows up to `MC_YAWRATE_MAX`, 200 deg/s, in Offboard).
@@ -153,7 +153,7 @@ sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumb
 - Laptop/simulator test: `--source video.mp4` instead of the camera, and `--device udpin:0.0.0.0:14540` for PX4 SITL.
 - **Simulator:** open `sim/simulator/index.html` in a browser (nothing to install). It's this drone's measured weight, lift, motors, battery and water jet, flown by a copy of PX4's control code with our settings, plus the turret and follow logic. *Fly* tests a flight first (water, wind, weak battery, weak motor, a walking person). *Real flights* plays 27 logged flights next to a simulated drone that gets the same stick inputs. With PX4 holding height, motor power matches the real flights within about 1% and height mostly within 0.5 m. Hand-flown flights drift apart, because nobody corrects the simulated drone. The drone is modelled from photos and standard part sizes; leg height, camera and nozzle positions are good to about 1 cm. It needs a browser with graphics acceleration on to run cool; without it, it still works, but slower.
   - `node sim/simulator/check.js` compares every flight, `node sim/simulator/battery_test.js` tests the battery warning, `python sim/simulator/extract_flights.py <log or folder>` adds new logs (without GPS locations), `python sim/simulator/build.py` packs everything into one file for a phone.
-- **Stick test:** `sim/stick_test.py` flies both scripts in PX4 SITL with a simulated transmitter: throttle changes the height, tilt takes over; and that follow mode keeps its height (`hold`, `face`). `--miss 0.35` hides the face in a third of the frames, like in flight.
+- **Stick test:** `sim/stick_test.py` flies both scripts in PX4 SITL with a simulated transmitter: throttle changes the height, tilt takes over; the pump runs only in Offboard; and that follow mode keeps its height (`hold`, `face`). `--miss 0.35` hides the face in a third of the frames, like in flight.
 - **Closed-loop simulation:** `sim/run_sim.py` flies the real `turret.py` / `face_follow.py` in PX4 SITL (Gazebo x500) with a virtual camera and face detector timed like the Pi (simulated people walk, jog, run; camera stalls). `python3 sim/analyze.py` writes plots and a summary to `sim/out/`. See the top of `sim/run_sim.py` for how to start PX4.
 
 ### Spray test
@@ -212,7 +212,7 @@ PX4 parameters: see [`firmware/pixhawk/INSTRUCTIONS.txt`](firmware/pixhawk/INSTR
 |---|---|---|---|
 | **up** | Position: the pilot flies | keeps running what it was | no |
 | middle | Offboard | turret mode: turn to the face, spray | yes, if the pump battery is plugged in |
-| down | Offboard | follow mode: keep 2.5 m from the face | never |
+| down | Offboard | follow mode: keep 2.5 m from the face, spray | yes, if the pump battery is plugged in |
 
 Arm and take off with SwC **up**; flip **up** to take back control at any time. Swapping between middle and down takes about 5-7 s, while PX4 holds still in Position mode. Channel 6 is the kill switch.
 
@@ -227,7 +227,7 @@ Arm and take off with SwC **up**; flip **up** to take back control at any time. 
 ## Safety
 - `face_follow.py` and `turret.py` **never arm, take off or take control.** The pilot takes off in Position (SwC up), then flips SwC to middle or down to hand over control, and flips back **up** to take it back.
 - No face in view → hover. Pi stops talking for 1 s → PX4 drops to Position mode. Tilt or turn stick → the pilot takes over. The throttle only changes the height, once it has been in the middle (needs `COM_RC_OVERRIDE` = 1; see BREAKDOWN.md section 4).
-- Turret mode: only spray people who agreed to it. Under Transport Canada basic rules, anyone within 30 m who isn't part of your crew counts as a bystander, so check how that applies before flying near the people you're targeting.
+- Turret and follow mode: only spray people who agreed to it. Under Transport Canada basic rules, anyone within 30 m who isn't part of your crew counts as a bystander, so check how that applies before flying near the people you're targeting.
 - Test in this order: dry run → bench with **props off** → open field, low speed.
 - In Canada, follow Transport Canada drone rules (registration and pilot certificate over 250 g; keep 30 m from bystanders under basic operations).
 
