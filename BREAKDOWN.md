@@ -96,10 +96,10 @@ Follow mode is `flight/face_follow.py`. The Pi runs it whenever the RC mode swit
 - **Height:** it holds the height it had when you flipped SwC, and corrects back to it if it drifts (it used to sink up to 0.4 m in 8 s). **Fly at about 2 m**: higher up, the camera can't see a nearby face.
 - **Height from the face (optional, off):** with `--height face` in `flight/follow.service` it stays 0.5 m above the face instead, moving at most 0.3 m/s. By itself it never goes below 1.5 m or above 3 m from the take-off point. No face seen: it holds its height. Turn this on once flight pictures are sharp.
 - Anything that looks nearer than 0.5 m is ignored, because those are false "faces".
-- These are cautious first-flight settings, in `flight/follow.service`. Speed them up once it follows smoothly.
+- These are cautious settings, in `flight/follow.service`. It follows smoothly with them but is slower than a walking person, so a higher `--max-fwd` is the next thing to try.
 
-**First follow flight:**
-1. Empty tank and the pump battery **unplugged**.
+**A follow flight:**
+1. Full drone battery, half a tank, pump battery plugged in (unplug it to follow without spraying).
 2. Take off with SwC **up** and hover at about 2 m, facing the person from about 3 m away.
 3. Flip SwC **down**, then wait about 7 seconds.
 4. The person walks slowly backwards (it should follow), then a few steps towards it (it should back off).
@@ -173,11 +173,11 @@ Everything is in the [`firmware/pixhawk/`](firmware/pixhawk/) folder. Full click
 - ✅ Camera working on the Pi
 - ✅ OpenCV face detection, live at about 14 fps
 - ✅ Telling faces apart (tested on sample images)
-- 🛠 PX4 parameters (**← you**)
-- 🛠 Pi serial port setup + pymavlink install
-- 🛠 Turret mode: hover and turn to the nearest person (`flight/turret.py`). Next: reflash the Pi to 64-bit Pi OS for person detection
-- 🛠 Bench test with the Pixhawk
-- ⏳ First flight
+- ✅ Pixhawk and Pi set up and talking over TELEM2
+- ✅ Turret mode: hovers, turns to a face and sprays, in flight
+- ✅ Follow mode: follows a walking person and sprays them, in flight (December 27, 2026)
+- 🛠 Tuning: a higher follow speed, sharper pictures
+- ⏸ Person detection: needs 64-bit Pi OS
 
 ---
 

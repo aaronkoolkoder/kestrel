@@ -129,7 +129,7 @@ sudo cp ~/kestrel/flight/follow.service ~/kestrel/flight/modeswitch.service /etc
 sudo systemctl daemon-reload && sudo systemctl enable --now modeswitch     # once
 ~/kestrel/flight/mode.sh status    # which program is running (mode.sh follow|turret swaps by hand)
 ```
-If the Pi camera stops giving frames (on the drone it stalled every 1-8 minutes), `turret.py` prints `CAMERA STALLED`, switches the pump off, sends a hold and exits; the service restarts it with a fresh camera about 5 s later. While it waits for the camera, `vehicle.py` keeps sending "hold here, don't turn" so the drone doesn't carry on turning. Once the script exits, PX4 drops out of Offboard about 1-2 s later. When the restarted script starts sending again, PX4 goes back into Offboard by itself (the switch is still on Offboard), and the turret carries on from where the drone is. Flip to Position if you'd rather it didn't. `scripts/setup.sh` also stops the desktop's audio/video service (WirePlumber) probing the camera at login, so it can't grab the camera before `turret.py` does. By hand:
+If the Pi camera stops giving frames (on the drone it stalled every few minutes until the camera cable was reseated), `turret.py` prints `CAMERA STALLED`, switches the pump off, sends a hold and exits; the service restarts it with a fresh camera about 5 s later. While it waits for the camera, `vehicle.py` keeps sending "hold here, don't turn" so the drone doesn't carry on turning. Once the script exits, PX4 drops out of Offboard about 1-2 s later. When the restarted script starts sending again, PX4 goes back into Offboard by itself (the switch is still on Offboard), and the turret carries on from where the drone is. Flip to Position if you'd rather it didn't. `scripts/setup.sh` also stops the desktop's audio/video service (WirePlumber) probing the camera at login, so it can't grab the camera before `turret.py` does. By hand:
 ```bash
 sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumber/51-kestrel-no-cameras.lua /etc/wireplumber/main.lua.d/
 ```
@@ -215,6 +215,11 @@ PX4 parameters: see [`firmware/pixhawk/INSTRUCTIONS.txt`](firmware/pixhawk/INSTR
 | down | Offboard | follow mode: keep 2.5 m from the face, spray | yes, if the pump battery is plugged in |
 
 Arm and take off with SwC **up**; flip **up** to take back control at any time. Swapping between middle and down takes about 5-7 s, while PX4 holds still in Position mode. Channel 6 is the kill switch.
+
+**Flown so far (December 27, 2026, 0 °C, water on board):**
+- Follow mode followed a walking person for 91 s over 29 m and sprayed them 9 times (13 s in all). It saw the face about 75-85% of the time.
+- What limits it: walking is faster than its 0.5 m/s, so the person was beyond the 3 m spray range for a third of the time, and it loses a face that turns away.
+- It used 15-20% of the battery per minute.
 
 **Power (from the December 2026 flight logs):**
 - About 2.8 kg of lift at full throttle on a full battery (2.5 kg at 60%), counting how far the battery voltage drops at that load. That's 2.0× the weight with an empty tank and 1.8× with a full one (1.6× at 60% battery); 2× is the usual minimum for comfortable flying. The old 1900 cap cost about 11%. Worked out with `sim/simulator`, whose motors and battery are fitted to these logs.
