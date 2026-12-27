@@ -80,7 +80,7 @@ Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/
 | **scripts/** | |
 | `scripts/setup.sh` | Installs the Pi packages (needs internet) |
 | `scripts/usbnet.sh` | One-time boot script: lets a Mac control the Pi over a single USB-C cable, no Wi-Fi |
-| `logs/flight/` | PX4 flight logs (`.ulg`) with a table of what happened in each; contains GPS positions, so keep the repo private |
+| `logs/flight/` | PX4 flight logs (`.ulg`) with a table of what happened in each; GPS positions are blanked |
 | `docs/pi-wiring.webp` | Wiring diagram for the Pi header (see [Wiring](#wiring-pi-header)) |
 | `BREAKDOWN.md` | Plain-English guide to the project + the PX4 setup for teammates |
 
