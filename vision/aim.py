@@ -184,7 +184,9 @@ class FireRule:
 
     Starts spraying when ALL of these hold:
       * allowed is True (the caller's safety gate: --fire given, OFFBOARD, armed...)
-      * the target has been within +-tolerance of the crosshair for `frames` frames in a row
+      * the target has been within +-tolerance of the crosshair for `frames` frames. Up to
+        `forgive` frames in a row without any target are skipped (in flight the face drops out
+        for a frame now and then); a target that's off-centre or out of range starts it again
       * the target box is at least `min_height` of the image height (close enough to hit)
       * in_range is True (the caller's distance check, e.g. turret.py --max-range)
       * less than `max_total` seconds sprayed so far (the tank is empty by then)
@@ -193,11 +195,12 @@ class FireRule:
     """
 
     def __init__(self, tolerance=0.05, frames=5, min_height=0.0, grace=0.3, max_on=10.0, rest=1.5,
-                 max_total=30.0, clock=time.monotonic):
+                 max_total=30.0, forgive=2, clock=time.monotonic):
         self.tolerance, self.frames, self.min_height = tolerance, frames, min_height
         self.grace, self.max_on, self.rest, self.max_total = grace, max_on, rest, max_total
+        self.forgive = forgive
         self.clock = clock
-        self.streak = 0
+        self.streak = self.misses = 0  # good frames so far, frames without a target since the last one
         self.on = False
         self.total = 0.0               # seconds sprayed
         self.started = self.seen = self.last = 0.0
@@ -208,7 +211,11 @@ class FireRule:
         now = self.clock()
         on_target = (err is not None and abs(err) <= self.tolerance
                      and box_height_frac >= self.min_height and in_range)
-        self.streak = self.streak + 1 if on_target else 0
+        self.misses = self.misses + 1 if err is None else 0
+        if on_target:
+            self.streak += 1
+        elif err is not None or self.misses > self.forgive:
+            self.streak = 0
         if self.on:
             self.total += now - self.last
             if on_target:
@@ -217,7 +224,7 @@ class FireRule:
                 self.rest_until = now + self.rest
             if not allowed or now - self.seen > self.grace or now < self.rest_until or self.total >= self.max_total:
                 self.on, self.streak = False, 0
-        elif allowed and self.streak >= self.frames and now >= self.rest_until and self.total < self.max_total:
+        elif allowed and on_target and self.streak >= self.frames and now >= self.rest_until and self.total < self.max_total:
             self.on, self.started, self.seen = True, now, now
         self.last = now
         return self.on

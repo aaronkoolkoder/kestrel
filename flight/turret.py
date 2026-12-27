@@ -89,7 +89,7 @@ g.add_argument("--fire", action="store_true", help="allow the pump to fire at al
 g.add_argument("--fake-pump", action="store_true", help="print instead of switching GPIO")
 g.add_argument("--pin", type=int, default=18, help="pump MOSFET gate, BCM numbering (18 = pin 12)")
 g.add_argument("--lock-frames", type=int,
-               help="frames in a row on target before firing (default: half a second's worth at --rate)")
+               help="frames on target before firing (default: half a second's worth at --rate)")
 g.add_argument("--tolerance", type=float, default=0.05, help="'centred' = within +-this offset")
 g.add_argument("--min-height", type=float, default=0.0,
                help="fire only if the person's box is at least this fraction of image height (range limit)")

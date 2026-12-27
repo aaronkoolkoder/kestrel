@@ -47,6 +47,7 @@ ap.add_argument("--drift", type=float, default=0.0,
                 help="m/s the drone sinks while asked for no climb (logs 111 and 113: 0.03-0.06)")
 ap.add_argument("--latency", type=float, default=0.06)
 ap.add_argument("--detect-ms", type=float, default=48.0)
+ap.add_argument("--miss", type=float, default=0.03, help="share of frames where the face isn't found (0.3 = like in flight)")
 ap.add_argument("--seed", type=int, default=1)
 ap.add_argument("extra", nargs=argparse.REMAINDER, help="-- then extra args for the script")
 a = ap.parse_args()
@@ -203,7 +204,7 @@ class SimYuNet:
     """Stands in for YuNet. Like the real one it only works on the image it is handed (the
     shrunk whole frame or a full-resolution close-up window): it finds the drawn face there
     and needs it MIN_FACE_PX wide, so the shrink-vs-window difference shows up for real.
-    Takes --detect-ms (48 ms on the Pi 4), +-0.75 px jitter, misses 3% of faces."""
+    Takes --detect-ms (48 ms on the Pi 4), +-0.75 px jitter, misses --miss of the faces (3%)."""
 
     def setScoreThreshold(self, t): pass
     def setInputSize(self, s): pass
@@ -216,7 +217,7 @@ class SimYuNet:
         rows = []
         for x, y, w, h, _area in stats[1:n]:
             seen = min(w * 1.2 / h, h / (1.2 * w))                    # < 1 if cut off by the edge
-            if w < MIN_FACE_PX or seen < 0.75 or rng.random() < 0.03:
+            if w < MIN_FACE_PX or seen < 0.75 or rng.random() < a.miss:
                 continue
             r = np.zeros(15, np.float32)
             u, v = x + w / 2 + rng.gauss(0, 0.75), y + h / 2 + rng.gauss(0, 0.75)

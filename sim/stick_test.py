@@ -29,6 +29,7 @@ ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDe
 ap.add_argument("script", choices=["turret", "follow", "hold", "face"])
 ap.add_argument("--instance", type=int, default=0)
 ap.add_argument("--px4-override", action="store_true")
+ap.add_argument("--miss", type=float, default=0.03, help="share of frames where the face isn't found")
 a = ap.parse_args()
 
 m = mavutil.mavlink_connection(f"udpout:127.0.0.1:{18570 + a.instance}", source_system=255, source_component=190)
@@ -122,7 +123,7 @@ heights = a.script in ("hold", "face")
 name = "follow_height" if heights else a.script + "_sticks"
 os.makedirs(os.path.join(HERE, "out"), exist_ok=True)
 log = os.path.join(HERE, "out", f"{name}{a.instance}")
-pi = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "fake_pi.py"), "--log", log + "_pi.csv"]
+pi = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "fake_pi.py"), "--log", log + "_pi.csv", "--miss", str(a.miss)]
                       + (["--drift", "0.05", "--tilt", "11"] if heights else []) + [name, "--",
                        "--device", f"udpin:0.0.0.0:{14540 + a.instance}"]
                       + (["--distance", "2.5", "--max-fwd", "0.5"] if a.script != "turret" else [])

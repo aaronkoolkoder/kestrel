@@ -67,10 +67,25 @@ class TestFireRule(unittest.TestCase):
     def test_needs_frames_in_a_row(self):
         self.assertEqual(self.feed(3), [False, False, True])
 
-    def test_streak_resets_when_lost(self):
+    def test_two_missed_frames_are_forgiven(self):
         self.feed(2)
-        self.rule.update(None, 0, True)          # target lost
+        self.assertEqual(self.feed(2, err=None), [False, False])     # no target: waits, doesn't fire
+        self.assertEqual(self.feed(1), [True])
+
+    def test_streak_resets_when_lost_for_longer(self):
+        self.feed(2)
+        self.feed(3, err=None)
         self.assertEqual(self.feed(3), [False, False, True])
+
+    def test_off_centre_frame_resets_streak(self):
+        self.feed(2)
+        self.feed(1, err=0.2)
+        self.assertEqual(self.feed(3), [False, False, True])
+
+    def test_never_starts_on_a_missed_frame(self):
+        self.feed(5, allowed=False)              # locked, but the pilot is flying
+        self.assertFalse(self.feed(1, err=None)[0])
+        self.assertTrue(self.feed(1)[0])
 
     def test_off_centre_never_fires(self):
         self.assertFalse(any(self.feed(10, err=0.2)))
