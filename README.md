@@ -4,6 +4,10 @@
 
 The kestrel is the bird that can hang still in the wind, lock onto a target, and track it. Kestrel does the same with a Raspberry Pi 4 and camera: it finds faces, works out *whose* face it is, and steers a PX4 drone to keep that person in frame.
 
+| Hovering | Following a person | Right after a spray |
+|:---:|:---:|:---:|
+| <img src="docs/media/hover.gif" width="260" alt="Kestrel hovering"> | <img src="docs/media/follow.gif" width="260" alt="Kestrel flying near a person walking across a field"> | <img src="docs/media/sprayed.gif" width="260" alt="A person wiping their head after being sprayed, with Kestrel behind them"> |
+
 ```
  Pi Camera ──► Raspberry Pi 4 ──── MAVLink (TELEM2) ───► Pixhawk 6C Mini (PX4) ──► motors
                • YuNet face detection                     OFFBOARD mode
@@ -35,6 +39,12 @@ The kestrel is the bird that can hang still in the wind, lock onto a target, and
 - Water gun: geared piston pump on GPIO18 through a MOSFET, its own 14500 500 mAh cell, ~150 ml tank
 - About 1.36 kg with the drone battery and an empty tank
 
+<img src="docs/media/drone.webp" width="620" alt="Kestrel on the grass: F450 frame, GPS mast, Pixhawk on top, Raspberry Pi and camera underneath">
+
+| Pi, camera and water gun | Soldering the ESCs |
+|:---:|:---:|
+| <img src="docs/media/pi-and-pump.webp" height="300" alt="The Raspberry Pi and water gun nozzle under the frame"> | <img src="docs/media/soldering.webp" height="300" alt="Soldering the speed controllers to the F450 power board"> |
+
 ## Layout
 ```
 vision/     camera + OpenCV: detecting and recognizing faces/people, browser video
@@ -44,7 +54,7 @@ tests/      hardware checks and unit tests
 scripts/    one-time Pi setup (packages, USB-C networking)
 sim/        closed-loop PX4 SITL simulation of turret.py / face_follow.py
 sim/simulator/  our own simulator: fly the drone in a browser, replay the real flights
-docs/       wiring diagram
+docs/       wiring diagram, pictures and GIFs
 ```
 Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/turret.py`.
 
@@ -153,6 +163,15 @@ sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumb
 - Laptop/simulator test: `--source video.mp4` instead of the camera, and `--device udpin:0.0.0.0:14540` for PX4 SITL.
 - **Simulator:** open `sim/simulator/index.html` in a browser (nothing to install). It's this drone's measured weight, lift, motors, battery and water jet, flown by a copy of PX4's control code with our settings, plus the turret and follow logic. *Fly* tests a flight first (water, wind, weak battery, weak motor, a walking person). *Real flights* plays 27 logged flights next to a simulated drone that gets the same stick inputs. With PX4 holding height, motor power matches the real flights within about 1% and height mostly within 0.5 m. Hand-flown flights drift apart, because nobody corrects the simulated drone. The drone is modelled from photos and standard part sizes; leg height, camera and nozzle positions are good to about 1 cm. It needs a browser with graphics acceleration on to run cool; without it, it still works, but slower.
   - `node sim/simulator/check.js` compares every flight, `node sim/simulator/battery_test.js` tests the battery warning, `python sim/simulator/extract_flights.py <log or folder>` adds new logs (without GPS locations), `python sim/simulator/build.py` packs everything into one file for a phone.
+
+  | Turret mode, spraying | What the Pi sees |
+  |:---:|:---:|
+  | <img src="docs/media/sim-turret.gif" width="380" alt="The simulated drone spraying a simulated person"> | <img src="docs/media/sim-pi-view.gif" width="380" alt="The simulated camera view with a box around the face"> |
+
+  A real flight replayed next to the simulated drone:
+
+  <img src="docs/media/sim-replay.gif" width="480" alt="Real and simulated drone side by side with height, battery and motor readings">
+
 - **Stick test:** `sim/stick_test.py` flies both scripts in PX4 SITL with a simulated transmitter: throttle changes the height, tilt takes over; the pump runs only in Offboard; and that follow mode keeps its height (`hold`, `face`). `--miss 0.35` hides the face in a third of the frames, like in flight.
 - **Closed-loop simulation:** `sim/run_sim.py` flies the real `turret.py` / `face_follow.py` in PX4 SITL (Gazebo x500) with a virtual camera and face detector timed like the Pi (simulated people walk, jog, run; camera stalls). `python3 sim/analyze.py` writes plots and a summary to `sim/out/`. See the top of `sim/run_sim.py` for how to start PX4.
 
