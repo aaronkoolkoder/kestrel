@@ -61,3 +61,4 @@ The logs include GPS positions, so keep this repository private.
 | 51 | 2026-11-24 | 11 s log, motors armed, no takeoff | `log_51_2026-11-24-16-34-46.ulg` |
 | 52 | 2026-11-24 | 21 s in the air, Altitude | `log_52_2026-11-24-16-35-34.ulg` |
 | 53 | 2026-11-24 | 11 s log, motors armed, no takeoff | `log_53_2026-11-24-16-36-06.ulg` |
+| 54 | 2026-11-24 | 1 min 0 s in the air, Stabilized / Altitude | `log_54_2026-11-24-16-37-24.ulg` |
