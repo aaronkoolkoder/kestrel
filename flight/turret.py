@@ -42,6 +42,7 @@ import aim
 import mjpeg
 from camera import Camera, CameraStalled
 from detectors import FaceDetector, PersonDetector
+from snapshots import Snapshots
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 g = ap.add_argument_group("connection")
@@ -159,46 +160,6 @@ def draw(frame, tgt, err, yaw_deg, status, firing):
     cv2.putText(frame, bottom, (8, H - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
     if firing:
         cv2.putText(frame, "FIRE", (W - 90, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 3)
-
-
-class Snapshots:
-    """Annotated pictures on the SD card, to see afterwards why a target was lost.
-    Files: <folder>/run_NNN/NNNNN_seen.jpg or _lost.jpg (the Pi's clock is unreliable, so numbered)."""
-
-    def __init__(self, folder, limit):
-        self.folder, self.limit = folder, limit
-        self.dir, self.n, self.last, self.seen = None, 0, 0.0, False
-
-    def _start(self):
-        os.makedirs(self.folder, exist_ok=True)
-        runs = sorted(d for d in os.listdir(self.folder) if d.startswith("run_"))
-        nxt = int(runs[-1][4:]) + 1 if runs else 1
-        total = sum(len(os.listdir(os.path.join(self.folder, d))) for d in runs)
-        while runs and total > self.limit:                 # free space: oldest runs first
-            old = os.path.join(self.folder, runs.pop(0))
-            total -= len(os.listdir(old))
-            for f in os.listdir(old):
-                os.remove(os.path.join(old, f))
-            os.rmdir(old)
-        self.dir = os.path.join(self.folder, f"run_{nxt:03d}")
-        os.makedirs(self.dir)
-        print(f"Snapshots: {self.dir}", flush=True)
-
-    def update(self, frame, seen, now):
-        lost_now = self.seen and not seen
-        self.seen = seen
-        if now - self.last < (0.3 if lost_now else 1.0):
-            return
-        try:
-            if self.dir is None:
-                self._start()
-            self.n += 1
-            cv2.imwrite(os.path.join(self.dir, f"{self.n:05d}_{'seen' if seen else 'lost'}.jpg"), frame,
-                        [cv2.IMWRITE_JPEG_QUALITY, 70])
-            self.last = now
-        except OSError as e:
-            print(f"Snapshot not saved: {e}", flush=True)
-            self.last = now
 
 
 snaps = Snapshots(a.snapshots, a.snapshot_limit) if a.snapshots else None

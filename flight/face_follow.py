@@ -41,6 +41,7 @@ import faces
 import mjpeg
 from camera import Camera, CameraStalled
 from detectors import FaceFinder
+from snapshots import Snapshots
 from vehicle import Vehicle
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -83,6 +84,9 @@ ap.add_argument("--relock", type=float, default=2.0,
                 help="seconds after that in which a face near the same spot is taken back at once")
 ap.add_argument("--min-range", type=float, default=0.5,
                 help="ignore faces nearer than this many metres, they're false ones (0 = off)")
+ap.add_argument("--snapshots", help="while in control (or in --dry-run), save the annotated picture to this folder "
+                                    "once a second and whenever the face is lost; one subfolder per run")
+ap.add_argument("--snapshot-limit", type=int, default=3000, help="delete the oldest runs beyond this many pictures")
 a = ap.parse_args()
 if not 1 <= a.rate <= 30:
     raise SystemExit("--rate must be 1-30 frames per second.")
@@ -146,6 +150,7 @@ def pick_target(frame, dets):
 
 keeper = aim.HeightKeeper(a.height == "face", a.above, a.min_alt, a.max_alt, a.max_vz)
 tracker = aim.HeadingTracker(a.yaw_gain, a.max_yaw, DEADBAND_YAW, a.search)
+snaps = Snapshots(a.snapshots, a.snapshot_limit, "_follow") if a.snapshots else None
 print("Running. Ctrl+C to stop.", flush=True)
 last_print = 0
 last_seen = 0
@@ -208,6 +213,8 @@ try:
         cv2.putText(frame, status, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
         cv2.putText(frame, cmd if box is not None or yaw else "no target -> hover",
                     (8, H - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
+        if snaps and (not vehicle or vehicle.in_control()):
+            snaps.update(frame, box is not None, now)
         if a.port:
             mjpeg.publish(frame)
         if time.time() - last_print > 0.5:

@@ -12,8 +12,10 @@ Then:
   python3 sim/stick_test.py face              # follow keeps 0.5 m above the face (walks, crouches)
 """
 import argparse
+import glob
 import math
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -123,12 +125,19 @@ heights = a.script in ("hold", "face")
 name = "follow_height" if heights else a.script + "_sticks"
 os.makedirs(os.path.join(HERE, "out"), exist_ok=True)
 log = os.path.join(HERE, "out", f"{name}{a.instance}")
+shutil.rmtree(log + "_snapshots", ignore_errors=True)
 pi = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "fake_pi.py"), "--log", log + "_pi.csv", "--miss", str(a.miss)]
                       + (["--drift", "0.05", "--tilt", "11"] if heights else []) + [name, "--",
-                       "--device", f"udpin:0.0.0.0:{14540 + a.instance}"]
+                       "--device", f"udpin:0.0.0.0:{14540 + a.instance}", "--snapshots", log + "_snapshots"]
                       + (["--distance", "2.5", "--max-fwd", "0.5"] if a.script != "turret" else [])
                       + (["--height", a.script] if heights else []),
                       stdout=open(log + "_pi.txt", "w"), stderr=subprocess.STDOUT)
+
+
+def pictures():
+    return sorted(os.path.relpath(f, log + "_snapshots") for f in glob.glob(log + "_snapshots/*/*.jpg"))
+
+
 try:
     rc[2] = 1750                                         # take off like the pilot does
     wait(lambda: height() - ground > 1.8, 20)
@@ -204,6 +213,11 @@ try:
     time.sleep(2)
     rc[4] = UP
     check(wait(lambda: px["mode"] == "POSCTL", 1.6), "SwC up: Position mode")
+    time.sleep(1.5)
+    saved = pictures()
+    time.sleep(3)
+    check(len(saved) >= 10 and len(pictures()) == len(saved),
+          f"{len(saved)} pictures saved in control, none after it: {os.path.dirname(saved[0]) if saved else '-'}")
 finally:
     pi.terminate()
     cmd(MAV.MAV_CMD_NAV_LAND)

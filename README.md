@@ -57,6 +57,7 @@ Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/
 | `vision/aim.py` | Turret aiming math + fire rule |
 | `vision/calibrate_lens.py` | Measures the camera's field of view with a checkerboard shown on a monitor |
 | `vision/camera.py`, `vision/mjpeg.py` | Shared helpers (camera capture, browser video) |
+| `vision/snapshots.py` | Saves pictures in flight, to see afterwards why it lost someone |
 | `vision/stream.py` | Plain live video in the browser (no OpenCV) |
 | `vision/models/` | YuNet (MIT) and SFace (Apache-2.0) ONNX models from [opencv_zoo](https://github.com/opencv/opencv_zoo) |
 | **flight/** | |
@@ -74,7 +75,7 @@ Run everything from the repo root (`~/kestrel` on the Pi), e.g. `python3 flight/
 | `firmware/arduino/serial_test/` | Arduino serial test sketch |
 | **tests/** | |
 | `tests/test_opencv.py`, `tests/test_camera.py`, `tests/test_arduino.py` | Hardware checks |
-| `tests/test_face_finder.py`, `tests/test_vehicle.py`, `tests/test_pump.py`, `tests/test_calibrate_lens.py` | Unit tests, run the same way |
+| `tests/test_face_finder.py`, `tests/test_vehicle.py`, `tests/test_pump.py`, `tests/test_snapshots.py`, `tests/test_calibrate_lens.py` | Unit tests, run the same way |
 | `tests/test_aim.py` | Unit tests for `aim.py` (`python3 tests/test_aim.py -v`, runs anywhere) |
 | **scripts/** | |
 | `scripts/setup.sh` | Installs the Pi packages (needs internet) |
@@ -143,7 +144,7 @@ sudo mkdir -p /etc/wireplumber/main.lua.d && sudo cp ~/kestrel/scripts/wireplumb
   - `--no-window` turns both off. A normal 53.5° lens doubles all these distances.
 - **False faces:** `--min-range 0.5` (default) ignores anything that looks nearer than 0.5 m. On the bench YuNet took a laptop and cables for a face filling the picture, and the biggest face wins. Small ones (a spotted object, shoes) score low and flicker, so a new face is only acted on once it has scored 0.8 and stayed for 3 frames in a row (0.2 s). Still watch the video page before using `--fire`.
 - **Losing and finding a face:** a lost face is still looked for where it was for `--hold 0.7` s. For `--relock 2` s after that, a face near the same spot is taken back at once, without the 0.8 score and 3 frames a new face needs. `--ev 1` brightens the picture for faces against a bright sky (not yet tested in sun).
-- **Why did it lose me?** `--snapshots FOLDER` saves a picture a second, and one whenever it loses the face, while it's in control. Our drone keeps them in `~/snapshots/run_NNN` on the Pi (the oldest runs are deleted beyond 3000 pictures).
+- **Why did it lose me?** `--snapshots FOLDER` saves a picture a second, and one whenever it loses the face, while it's in control. Works in turret and follow mode. Our drone keeps them on the Pi in `~/snapshots/run_NNN` (follow mode: `run_NNN_follow`), about 17 KB each; the oldest runs are deleted beyond 3000 pictures.
 - **Frame rate:** `--rate` sets the maximum frames per second (default 10). On a Pi 4 with 32-bit Pi OS in face mode the loop manages about 15 fps while someone watches the video page and about 18 when nobody does (face detection takes ~48 ms a frame; the page's JPEG takes ~13 ms and is only made while the page is open). The pump still waits ~0.5 s on target at any rate (`--lock-frames` overrides). Up to 2 frames in a row without a face don't start that count again, because in flight the face drops out for a frame now and then; a face that's off-centre or too far away does.
 - **Field of view:** angles and distances depend on `--hfov` (default 90, measured on the drone's lens; it's sold as "120°"). Changed the camera or lens? Run `vision/calibrate_lens.py` (steps at the top of the file). Too small a number makes distances read too far, so `face_follow.py` would fly **much too close** (0.2 m in the simulator with 53.5).
 - **Firing range (face mode):** `--max-range 5` (default) fires only at faces it estimates at most 5 m away, worked out from the face's width (the video shows the distance, and "too far" beyond it). It still turns toward people further out. Set it to how far the spray really reaches once you've measured it; `0` = no limit. Our drone uses 3 (see [Spray test](#spray-test)).
