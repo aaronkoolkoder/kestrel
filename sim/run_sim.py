@@ -12,6 +12,7 @@ Then:
   python3 sim/run_sim.py turret_circle_jog     # just some
   python3 sim/run_sim.py turret_circle_jog --tag old -- --yaw-gain 40 --max-yaw 30   # other settings
   python3 sim/run_sim.py --yaw-probe           # how fast does PX4 really turn in Offboard?
+  python3 sim/run_sim.py turret_side_step --miss 0.2 --seed 2   # face missed in 20% of frames, like in flight
 Logs go to sim/out/: <scenario>[_tag]_px4.csv (what the drone did), _pi.csv (what the script saw/sent).
 """
 import argparse
@@ -39,6 +40,9 @@ ap.add_argument("scenarios", nargs="*", help="names from sim/scenarios.py (defau
 ap.add_argument("--tag", default="", help="added to the log names (e.g. old, new)")
 ap.add_argument("--tilt", type=float, default=0.0, help="camera tilted down, degrees")
 ap.add_argument("--yaw-probe", action="store_true", help="measure the real Offboard yaw rate limit")
+ap.add_argument("--miss", type=float, help="share of frames where the fake detector misses the face "
+                "(fake_pi default 0.03; 0.2 is like the 2026-12-27 flights)")
+ap.add_argument("--seed", type=int, help="random seed for the fake camera and detector (fake_pi default 1)")
 ap.epilog = "Anything after -- goes to the flight script."
 argv = sys.argv[1:]
 cut = argv.index("--") if "--" in argv else len(argv)
@@ -164,7 +168,8 @@ def run(p, name):
     extra = a.extra
     with open(base + "_pi.txt", "w") as out:
         proc = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "fake_pi.py"), "--log", base + "_pi.csv",
-                                 "--tilt", str(a.tilt), name, "--"] + extra, stdout=out, stderr=subprocess.STDOUT)
+                                 "--tilt", str(a.tilt)] + (["--miss", str(a.miss)] if a.miss is not None else [])
+                                + (["--seed", str(a.seed)] if a.seed is not None else []) + [name, "--"] + extra, stdout=out, stderr=subprocess.STDOUT)
         p.rec, p.texts, p.recording = [], [], True
         time.sleep(4)                                  # script connects and starts streaming setpoints
         print("  pilot: switching to OFFBOARD", flush=True)
