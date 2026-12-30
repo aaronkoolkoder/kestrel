@@ -129,7 +129,9 @@ shutil.rmtree(log + "_snapshots", ignore_errors=True)
 pi = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "fake_pi.py"), "--log", log + "_pi.csv", "--miss", str(a.miss)]
                       + (["--drift", "0.05", "--tilt", "11"] if heights else []) + [name, "--",
                        "--device", f"udpin:0.0.0.0:{14540 + a.instance}", "--snapshots", log + "_snapshots"]
-                      + (["--distance", "2.5", "--max-fwd", "0.5", "--fire", "--fake-pump"] if a.script != "turret" else [])
+                      + (["--distance", "2.5", "--max-fwd", "1.5", "--max-back", "0.3", "--max-yaw", "60",   # as follow.service
+                          "--fwd-gain", "2", "--fwd-i", "0.5", "--fwd-d", "1", "--fire", "--fake-pump"]
+                         if a.script != "turret" else [])
                       + (["--height", a.script] if heights else []),
                       stdout=open(log + "_pi.txt", "w"), stderr=subprocess.STDOUT)
 

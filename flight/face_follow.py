@@ -61,6 +61,11 @@ ap.add_argument("--port", type=int, default=8000, help="video page port (0 = off
 ap.add_argument("--distance", type=float, default=2.0, help="metres to keep from the face")
 ap.add_argument("--fwd-gain", type=float, default=1.0,
                 help="m/s forward per metre too far (1: 1 m/s when 1 m further than --distance)")
+ap.add_argument("--fwd-i", type=float, default=0.0,
+                help="m/s more per metre-second too far: builds up while they keep walking away, so it "
+                     "doesn't trail behind (0 = off; cleared when closer than --distance or the face is lost)")
+ap.add_argument("--fwd-d", type=float, default=0.0,
+                help="m/s per m/s the gap changes: brakes while it closes, e.g. when they stop (0 = off)")
 ap.add_argument("--max-fwd", type=float, default=1.5, help="max forward speed m/s (walking pace is 1.2-1.4)")
 ap.add_argument("--max-back", type=float, default=0.5, help="max backward speed m/s")
 ap.add_argument("--max-yaw", type=float, default=45.0, help="max yaw rate deg/s")
@@ -176,12 +181,14 @@ def pick_target(frame, dets):
 
 keeper = aim.HeightKeeper(a.height == "face", a.above, a.min_alt, a.max_alt, a.max_vz)
 tracker = aim.HeadingTracker(a.yaw_gain, a.max_yaw, DEADBAND_YAW, a.search)
+spacer = aim.DistanceKeeper(a.fwd_gain, a.fwd_i, a.max_fwd, a.max_back, DEADBAND_DIST, a.fwd_d)
 snaps = Snapshots(a.snapshots, a.snapshot_limit, "_follow") if a.snapshots else None
 print("Running. Ctrl+C to stop.", flush=True)
 last_print = 0
 last_seen = 0
 dist = None            # smoothed distance to the face, m
 vx_last = 0.0
+t_gap = None           # when the last gap went to `spacer`
 stalled = False        # camera stopped giving frames -> hover and exit instead of hanging
 try:
     while True:
@@ -212,8 +219,9 @@ try:
             d = aim.face_distance(w / W, a.hfov)
             dist = d if dist is None else dist + 0.4 * (d - dist)
             gap = dist - a.distance                       # + = too far, - = too close
-            if abs(gap) > DEADBAND_DIST and abs(bearing) < 15:   # only move fwd/back when roughly facing them
-                vx = clamp(a.fwd_gain * gap, -a.max_back, a.max_fwd)
+            vx = spacer.update(gap, abs(bearing) < 15,    # only move fwd/back when roughly facing them
+                               0.0 if t_gap is None else t_frame - t_gap)
+            t_gap = t_frame
             if vehicle and y > 1 and y + h < H - 1:       # not cut off by the top or bottom edge
                 face_up = aim.face_height(dist, ex, ey, a.tilt, *vehicle.tilt_deg(t_frame), a.hfov, H / W)
             cx, cy = int(x + w / 2), int(y + h / 2)
@@ -222,7 +230,8 @@ try:
         elif time.time() - last_seen < COAST:
             vx = vx_last                                  # one missed detection: don't brake
         else:
-            dist = None
+            dist = t_gap = None
+            spacer.reset()
         vx_last = vx
         now = time.time()
         yaw = math.radians(tracker.update(bearing, heading_at_frame,
@@ -230,6 +239,8 @@ try:
 
         # --- supervisor: may the pump fire? ---
         in_ctrl = vehicle.in_control() if vehicle else False
+        if vehicle and not in_ctrl:
+            spacer.reset()           # the pilot is flying: don't build up speed for the handover
         allowed = a.fire and (not vehicle or in_ctrl and vehicle.armed and not vehicle.pilot_flying())
         if rule.update(err, 0.0, allowed, dist is not None and dist <= a.max_range):
             pump.spray(0.3)              # keeps it on; goes off by itself if this loop hangs

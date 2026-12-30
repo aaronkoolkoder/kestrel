@@ -125,7 +125,7 @@ sudo cp ~/kestrel/flight/turret.service /etc/systemd/system/ && sudo systemctl d
 journalctl -u turret -f          # watch it
 sudo systemctl stop turret       # stop it before running camera/Pixhawk scripts by hand
 ```
-**Follow mode, picked with SwC:** `flight/follow.service` runs `face_follow.py` with cautious test settings (keeps 2.5 m away, 0.5 m/s forward, 0.3 m/s back). It sprays by the same rules as turret mode (`--fire`; `--aim-x` and `--aim-y` must match `flight/turret-face-mode.conf`). `flight/modeswitch.service` watches the RC mode switch (channel 5, which `vehicle.py` reads from the Pixhawk) and runs the matching program:
+**Follow mode, picked with SwC:** `flight/follow.service` runs `face_follow.py` with these settings: keeps 2.5 m away, up to 1.5 m/s forward and 0.3 m/s back, turns up to 60°/s. It sprays by the same rules as turret mode (`--fire`; `--aim-x` and `--aim-y` must match `flight/turret-face-mode.conf`). `flight/modeswitch.service` watches the RC mode switch (channel 5, which `vehicle.py` reads from the Pixhawk) and runs the matching program:
 
 | SwC | PX4 mode | Pi runs |
 |---|---|---|
@@ -237,7 +237,7 @@ Arm and take off with SwC **up**; flip **up** to take back control at any time. 
 
 **Flown so far (December 27, 2026, 0 °C, water on board):**
 - Follow mode followed a walking person for 91 s over 29 m and sprayed them 9 times (13 s in all). It saw the face about 75-85% of the time.
-- What limits it: walking is faster than its 0.5 m/s, so the person was beyond the 3 m spray range for a third of the time, and it loses a face that turns away.
+- What limits it: walking was faster than its 0.5 m/s, so the person was beyond the 3 m spray range for a third of the time (since 2026-12-30 up to 1.5 m/s with P + I + D speed control, not flown yet), and it loses a face that turns away.
 - It used 15-20% of the battery per minute.
 
 **Power (from the December 2026 flight logs):**
@@ -257,7 +257,8 @@ Arm and take off with SwC **up**; flip **up** to take back control at any time. 
 
 ## Tuning
 - `--distance 2.0`: metres to keep from the face (worked out from the face's size in the image). Under 1 m is refused. `flight/follow.service` uses 2.5.
-- `--max-fwd 1.5`, `--max-back 0.5`, `--max-yaw 45`: speed limits. `flight/follow.service` starts low: 0.5 forward, 0.3 back.
-- `--fwd-gain 1.0`: m/s forward per metre it's behind. `--yaw-gain 1.5`: deg/s of turn per degree the face is off.
+- `--max-fwd 1.5`, `--max-back 0.5`, `--max-yaw 45`: speed limits. `flight/follow.service` uses 1.5 forward, 0.3 back and 60 deg/s.
+- `--fwd-gain 1.0`, `--fwd-i 0`, `--fwd-d 0`: forward speed from the distance (P + I + D): m/s per metre it's behind, m/s more per second it stays behind (catches up with a walker), and m/s per m/s the gap opens or closes (brakes when they stop). `flight/follow.service` uses 2, 0.5 and 1, the best in the simulator (2026-12-30). Near the person it never flies faster than it can stop: 1.0 m/s at `--distance`, the full 1.5 m/s from 0.35 m further.
+- `--yaw-gain 1.5`: deg/s of turn per degree the face is off.
 - **Fly at about 2 m.** With the camera level, a standing person's face is only in frame from 1.2 m away at 2.5 m up, 1.9 m at 3 m up and 3.3 m at 4 m up, and a new face is hard to detect beyond about 4 m.
 - `MATCH_THRESHOLD` in `vision/faces.py` (0.363): raise it if two people get confused.

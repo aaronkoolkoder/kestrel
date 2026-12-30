@@ -106,6 +106,49 @@ class HeightKeeper:
         return -clamp(self.gain * (self.target - height), -self.max_rate, self.max_rate)
 
 
+class DistanceKeeper:
+    """Forward speed that keeps the set distance from the face: P + I + D on the gap.
+
+      update(gap, facing, dt) -> m/s forward (-: back)     gap = face distance - set distance
+
+    P alone trails a walking person: to fly at their speed v it stays v / fwd_gain m too far.
+    I (fwd_i, m/s per metre-second too far) builds up while they keep walking away, so it catches
+    up. It only builds while the gap is beyond the deadband, never adds more than max_fwd, and is
+    cleared once the drone is closer than the set distance, isn't facing them or has no face.
+    D (fwd_d, m/s per m/s the gap changes, smoothed) brakes as soon as the gap closes, e.g. when
+    they stop. Near them it never flies faster than it can stop `room` m inside the set distance:
+    1.0 m/s there, the full 1.5 m/s from 0.35 m further (seeing late and braking from 1.5 m/s
+    takes about 1 m in the simulator). Backing off is at most max_back (the camera can't see behind).
+    """
+
+    def __init__(self, fwd_gain=1.0, fwd_i=0.0, max_fwd=1.5, max_back=0.5, deadband=0.15, fwd_d=0.0,
+                 room=0.7, brake=0.7):
+        self.fwd_gain, self.fwd_i, self.fwd_d = fwd_gain, fwd_i, fwd_d
+        self.max_fwd, self.max_back, self.deadband = max_fwd, max_back, deadband
+        self.room, self.brake = room, brake
+        self.reset()
+
+    def reset(self):
+        self.integral = 0.0       # metre-seconds too far
+        self.rate = 0.0           # m/s the gap is growing (smoothed)
+        self.prev = None
+
+    def update(self, gap, facing, dt):
+        if gap is None or not facing:
+            self.reset()
+            return 0.0
+        if self.prev is not None and dt > 0:
+            self.rate += 0.3 * ((gap - self.prev) / max(dt, 1 / 30) - self.rate)
+        self.prev = gap
+        if gap < 0:
+            self.integral = 0.0
+        elif gap > self.deadband and self.fwd_i > 0:
+            self.integral = min(self.integral + gap * clamp(dt, 0.0, 0.2), self.max_fwd / self.fwd_i)
+        p = self.fwd_gain * gap if abs(gap) > self.deadband else 0.0
+        top = min(self.max_fwd, max(0.0, gap + self.room) / self.brake)
+        return clamp(p + self.fwd_i * self.integral + self.fwd_d * self.rate, -self.max_back, top)
+
+
 class HeadingTracker:
     """Turns the drone to face a target by COMPASS HEADING instead of steering by the image alone.
 

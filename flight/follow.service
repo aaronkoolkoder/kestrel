@@ -6,7 +6,11 @@
 #   sudo cp ~/kestrel/flight/follow.service /etc/systemd/system/
 #   sudo systemctl daemon-reload            (do NOT enable it: turret stays the boot default)
 #
-# Cautious first-test settings: keeps 2.5 m away, 0.5 m/s forward, 0.3 m/s back.
+# Keeps 2.5 m away, up to 1.5 m/s forward and 0.3 m/s back (it can't see behind it), turns up
+# to 60 deg/s. Forward speed is P + I + D on the distance (--fwd-gain 2, --fwd-i 0.5, --fwd-d 1,
+# best in the simulator 2026-12-30): I catches up with someone walking, D brakes when they stop,
+# and near them it never flies faster than it can stop. Until 2026-12-29 it was P only and at most
+# 0.5 m/s, slower than walking: the person was out of spray range a third of the time (flight 116).
 # It holds its height. To stay 0.5 m above the face instead, add  --height face  to ExecStart.
 # --snapshots saves a picture a second (and when it loses the face) while following, in
 # ~/snapshots/run_NNN_follow, like turret mode does.
@@ -26,6 +30,6 @@ User=drone
 WorkingDirectory=/home/drone/kestrel
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONFAULTHANDLER=1
-ExecStart=/usr/bin/python3 /home/drone/kestrel/flight/face_follow.py --device /dev/ttyAMA0 --baud 921600 --rate 15 --port 8000 --distance 2.5 --max-fwd 0.5 --max-back 0.3 --aim-x -0.022 --aim-y -0.26 --max-range 3 --fire --snapshots /home/drone/snapshots
+ExecStart=/usr/bin/python3 /home/drone/kestrel/flight/face_follow.py --device /dev/ttyAMA0 --baud 921600 --rate 15 --port 8000 --distance 2.5 --max-fwd 1.5 --fwd-gain 2 --fwd-i 0.5 --fwd-d 1 --max-back 0.3 --max-yaw 60 --aim-x -0.022 --aim-y -0.26 --max-range 3 --fire --snapshots /home/drone/snapshots
 Restart=always
 RestartSec=5

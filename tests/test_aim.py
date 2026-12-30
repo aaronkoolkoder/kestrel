@@ -262,5 +262,89 @@ class TestHeadingTracker(unittest.TestCase):
         self.assertEqual(tr.update(None, 0.0, 60.0, t_last + 2.1, t_last + 2.1), 0.0)
 
 
+
+class TestDistanceKeeper(unittest.TestCase):
+    def test_p_only_is_the_old_rule(self):
+        k = aim.DistanceKeeper(fwd_gain=1.0, fwd_i=0.0, max_fwd=1.0, max_back=0.3, deadband=0.15)
+        self.assertAlmostEqual(k.update(0.6, True, 0.1), 0.6)
+        self.assertEqual(k.update(0.1, True, 0.1), 0.0)            # within the deadband
+        self.assertAlmostEqual(k.update(2.0, True, 0.1), 1.0)      # capped forward
+        self.assertAlmostEqual(k.update(-1.0, True, 0.1), -0.3)    # capped back
+        self.assertEqual(k.update(1.0, False, 0.1), 0.0)           # not facing them: no move
+
+    def test_i_catches_up_with_a_walker(self):
+        # Person walks away at 1 m/s. P alone settles 1 m too far; with I the gap closes.
+        def trail(fwd_i):
+            k, gap = aim.DistanceKeeper(fwd_gain=1.0, fwd_i=fwd_i, max_fwd=1.5, deadband=0.15), 0.0
+            for _ in range(300):                                   # 20 s at 15 fps
+                gap += (1.0 - k.update(gap, True, 1 / 15)) / 15
+            return gap
+        self.assertAlmostEqual(trail(0.0), 1.0, delta=0.05)
+        self.assertLess(trail(0.8), 0.2)
+
+    def test_i_never_pushes_toward_someone_who_stopped(self):
+        k = aim.DistanceKeeper(fwd_gain=1.0, fwd_i=1.0, max_fwd=1.5, deadband=0.15)
+        for _ in range(60):
+            k.update(0.8, True, 0.1)                               # built up while they walked
+        self.assertGreater(k.integral, 0)
+        self.assertLessEqual(k.update(-0.05, True, 0.1), 0.0)      # now closer than the distance
+        self.assertEqual(k.integral, 0.0)
+
+    def test_cleared_when_not_facing_or_lost(self):
+        k = aim.DistanceKeeper(fwd_gain=1.0, fwd_i=1.0)
+        for _ in range(20):
+            k.update(0.8, True, 0.1)
+        k.update(0.8, False, 0.1)
+        self.assertEqual(k.integral, 0.0)
+        for _ in range(20):
+            k.update(0.8, True, 0.1)
+        self.assertEqual(k.update(None, True, 0.1), 0.0)
+        self.assertEqual(k.integral, 0.0)
+
+    def test_i_capped_and_holds_inside_deadband(self):
+        k = aim.DistanceKeeper(fwd_gain=1.0, fwd_i=1.0, max_fwd=1.2, deadband=0.15)
+        for _ in range(500):
+            k.update(3.0, True, 0.1)
+        self.assertLessEqual(k.fwd_i * k.integral, 1.2 + 1e-9)    # I alone never above max_fwd
+        k.reset()
+        for _ in range(10):
+            k.update(0.5, True, 0.1)
+        held = k.integral
+        v = k.update(0.1, True, 0.1)                                # inside the deadband: keeps pace
+        self.assertEqual(k.integral, held)
+        self.assertAlmostEqual(v, held)
+
+    def test_d_brakes_while_the_gap_closes(self):
+        k = aim.DistanceKeeper(fwd_gain=2.0, fwd_d=0.5, max_fwd=1.5, max_back=0.3, deadband=0.15)
+        p_only = aim.DistanceKeeper(fwd_gain=2.0, max_fwd=1.5, max_back=0.3, deadband=0.15)
+        for i in range(15):                                        # closing at 1 m/s from 0.8 m too far
+            gap = 0.8 - i / 15
+            v, v0 = k.update(gap, True, 1 / 15), p_only.update(gap, True, 1 / 15)
+        self.assertLess(v, v0 - 0.2)
+        self.assertLess(k.rate, -0.5)
+
+    def test_d_does_nothing_at_a_steady_gap_and_resets(self):
+        k = aim.DistanceKeeper(fwd_gain=2.0, fwd_d=0.5)
+        for _ in range(30):
+            v = k.update(0.5, True, 1 / 15)
+        self.assertAlmostEqual(v, 1.0)
+        self.assertEqual(k.update(None, True, 0.1), 0.0)
+        self.assertEqual((k.rate, k.prev), (0.0, None))
+
+    def test_slower_near_them_so_it_can_stop(self):
+        k = aim.DistanceKeeper(fwd_gain=2.0, fwd_i=1.0, fwd_d=1.0, max_fwd=1.5)
+        k.integral, k.rate, k.prev = 1.5, 1.0, 0.05              # wound up and catching up
+        self.assertAlmostEqual(k.update(0.05, True, 1 / 15), 0.75 / 0.7, places=2)   # not 1.5
+        k.integral, k.rate, k.prev = 0.0, 2.0, -0.69 - 2.0 / 15  # D alone would ask for 0.6 m/s
+        self.assertLess(k.update(-0.69, True, 1 / 15), 0.02)      # stopping room used up
+        k.integral, k.rate, k.prev = 1.5, 0.0, 0.5
+        self.assertAlmostEqual(k.update(0.5, True, 1 / 15), 1.5)  # further back: full speed
+
+    def test_long_gap_counts_as_at_most_0_2_s(self):
+        k = aim.DistanceKeeper(fwd_gain=1.0, fwd_i=1.0)
+        k.update(1.0, True, 5.0)
+        self.assertAlmostEqual(k.integral, 0.2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -83,10 +83,10 @@ Follow mode is `flight/face_follow.py`. The Pi runs it whenever the RC mode swit
 
 | Situation | What the drone does |
 |---|---|
-| Person walks away | Flies forward, up to **0.5 m/s** for now |
+| Person walks away | Flies forward, up to **1.5 m/s**, slower near them so it can stop in time |
 | Person walks closer | Backs off, up to **0.3 m/s** |
 | Person at about **2.5 m** | Holds its distance |
-| Person moves sideways | Turns to keep them centred, up to 45°/s. It only moves forward or back when they're within 15° of the centre |
+| Person moves sideways | Turns to keep them centred, up to 60°/s. It only moves forward or back when they're within 15° of the centre |
 | Face missed for a moment | Carries on for 0.3 s |
 | Face lost | Hovers, and keeps turning the way they went for 1.5 s |
 | Camera freezes | Hovers; the program restarts itself |
@@ -96,7 +96,8 @@ Follow mode is `flight/face_follow.py`. The Pi runs it whenever the RC mode swit
 - **Height:** it holds the height it had when you flipped SwC, and corrects back to it if it drifts (it used to sink up to 0.4 m in 8 s). **Fly at about 2 m**: higher up, the camera can't see a nearby face.
 - **Height from the face (optional, off):** with `--height face` in `flight/follow.service` it stays 0.5 m above the face instead, moving at most 0.3 m/s. By itself it never goes below 1.5 m or above 3 m from the take-off point. No face seen: it holds its height. Turn this on once flight pictures are sharp.
 - Anything that looks nearer than 0.5 m is ignored, because those are false "faces".
-- These are cautious settings, in `flight/follow.service`. It follows smoothly with them but is slower than a walking person, so a higher `--max-fwd` is the next thing to try.
+- These settings are in `flight/follow.service`. Until 2026-12-29 it flew forward at only 0.5 m/s, slower than walking, so the person was out of spray range a third of the time. Now it's up to 1.5 m/s, the most the code allows and about the most worth trying: it only sees faces out to about 4 m.
+- **Forward speed (P + I + D, tuned in the simulator on 2026-12-30):** P flies faster the further behind it is, I adds speed while they keep walking away (with P alone it trails a walker by up to 0.7 m), and D brakes as soon as the gap starts closing. In the simulator, with a fifth of the faces missed like in flight, this sprayed about 40% longer than P alone and never lost a brisk walker, which P alone did. For a normal walk it stopped 1.8 m or more away. Someone who stops dead after a brisk walk gets it to about 1.4 m, then it backs off.
 
 **A follow flight:**
 1. Full drone battery, half a tank, pump battery plugged in (unplug it to follow without spraying).
