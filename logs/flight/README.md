@@ -83,3 +83,4 @@ GPS positions are blanked (latitude and longitude read 0). Everything else is as
 | 73 | 2026-12-01 | 34 s in the air, Position / Hold / Return | `log_73_2026-12-1-16-29-50.ulg` |
 | 74 | 2026-12-01 | 43 s in the air, Stabilized / Position / Hold / Return | `log_74_2026-12-1-16-31-04.ulg` |
 | 75 | 2026-12-03 | 12 s log, motors armed, no takeoff | `log_75_2026-12-3-17-28-18.ulg` |
+| 76 | 2026-12-03 | 14 s log, motors armed, no takeoff | `log_76_2026-12-3-17-31-34.ulg` |
