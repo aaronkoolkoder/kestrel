@@ -4,7 +4,7 @@
 
 The kestrel is the bird that can hang still in the wind, lock onto a target, and track it. Kestrel does the same with a Raspberry Pi 4 and camera: it finds faces, works out *whose* face it is, and steers a PX4 drone to keep that person in frame.
 
-| Hovering | Following a person | Right after a spray |
+| Hovering | Shooting water at a person | Right after a spray |
 |:---:|:---:|:---:|
 | <img src="docs/media/hover.gif" width="260" alt="Kestrel hovering"> | <img src="docs/media/follow.gif" width="260" alt="Kestrel flying near a person walking across a field"> | <img src="docs/media/sprayed.gif" width="260" alt="A person wiping their head after being sprayed, with Kestrel behind them"> |
 
