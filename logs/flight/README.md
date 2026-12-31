@@ -87,3 +87,4 @@ GPS positions are blanked (latitude and longitude read 0). Everything else is as
 | 77 | 2026-12-03 | 8 s log, motors armed, no takeoff | `log_77_2026-12-3-17-32-22.ulg` |
 | 78 | 2026-12-03 | 15 s log, motors armed, no takeoff | `log_78_2026-12-3-17-32-42.ulg` |
 | 79 | 2026-12-03 | 7 s log, motors armed, no takeoff | `log_79_2026-12-3-17-32-52.ulg` |
+| 80 | 2026-12-03 | 12 s log, motors armed, no takeoff | `log_80_2026-12-3-17-34-36.ulg` |
