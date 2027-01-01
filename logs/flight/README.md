@@ -95,3 +95,4 @@ GPS positions are blanked (latitude and longitude read 0). Everything else is as
 | 85 | 2026-12-17 | 6 s log, motors armed, no takeoff | `log_85_2026-12-17-19-10-22.ulg` |
 | 86 | 2026-12-17 | 8 s log, motors armed, no takeoff | `log_86_2026-12-17-19-10-34.ulg` |
 | 87 | 2026-12-17 | 12 s in the air, Stabilized; first hop with the gun and tank fitted | `log_87_2026-12-17-19-13-46.ulg` |
+| 88 | 2026-12-17 | 1 min 41 s in the air, Stabilized / Position / Offboard; first tracking flight: Pi turned to follow a person for 70 s | `log_88_2026-12-17-19-31-24.ulg` |
