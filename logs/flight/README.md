@@ -98,3 +98,4 @@ GPS positions are blanked (latitude and longitude read 0). Everything else is as
 | 88 | 2026-12-17 | 1 min 41 s in the air, Stabilized / Position / Offboard; first tracking flight: Pi turned to follow a person for 70 s | `log_88_2026-12-17-19-31-24.ulg` |
 | 89 | 2026-12-17 | 12 s in the air, Stabilized / Position; weak lift, kill switch | `log_89_2026-12-17-19-32-02.ulg` |
 | 90 | 2026-12-19 | 43 s in the air, Stabilized / Position / Offboard; full battery, hover at 64% throttle | `log_90_2026-12-19-11-44-12.ulg` |
+| 91 | 2026-12-19 | 1 min 22 s in the air, Stabilized / Position / Offboard; tracking, 72 s under Pi control | `log_91_2026-12-19-11-46-10.ulg` |
