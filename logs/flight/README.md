@@ -99,3 +99,4 @@ GPS positions are blanked (latitude and longitude read 0). Everything else is as
 | 89 | 2026-12-17 | 12 s in the air, Stabilized / Position; weak lift, kill switch | `log_89_2026-12-17-19-32-02.ulg` |
 | 90 | 2026-12-19 | 43 s in the air, Stabilized / Position / Offboard; full battery, hover at 64% throttle | `log_90_2026-12-19-11-44-12.ulg` |
 | 91 | 2026-12-19 | 1 min 22 s in the air, Stabilized / Position / Offboard; tracking, 72 s under Pi control | `log_91_2026-12-19-11-46-10.ulg` |
+| 92 | 2026-12-19 | 20 s in the air, Position; battery not strapped down: lost all power in the air | `log_92_2026-12-19-11-47-34.ulg` |
