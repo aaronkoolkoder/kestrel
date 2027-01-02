@@ -104,3 +104,4 @@ GPS positions are blanked (latitude and longitude read 0). Everything else is as
 | 94 | 2026-12-19 | 24 s log, motors armed, no takeoff | `log_94_2026-12-19-11-52-58.ulg` |
 | 95 | 2026-12-19 | 27 s in the air, Position | `log_95_2026-12-19-11-54-10.ulg` |
 | 96 | 2026-12-19 | 1 min 51 s in the air, Stabilized / Position / Offboard; tracking, 97 s under Pi control | `log_96_2026-12-19-11-58-20.ulg` |
+| 97 | 2026-12-19 | 8 s log, motors armed, no takeoff | `log_97_2026-12-19-12-00-08.ulg` |
