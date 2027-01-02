@@ -102,3 +102,4 @@ GPS positions are blanked (latitude and longitude read 0). Everything else is as
 | 92 | 2026-12-19 | 20 s in the air, Position; battery not strapped down: lost all power in the air | `log_92_2026-12-19-11-47-34.ulg` |
 | 93 | 2026-12-19 | 8 s log, motors armed, no takeoff; brief RC signal drop, kill switch | `log_93_2026-12-19-11-49-58.ulg` |
 | 94 | 2026-12-19 | 24 s log, motors armed, no takeoff | `log_94_2026-12-19-11-52-58.ulg` |
+| 95 | 2026-12-19 | 27 s in the air, Position | `log_95_2026-12-19-11-54-10.ulg` |
